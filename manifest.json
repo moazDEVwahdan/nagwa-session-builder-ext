@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Nagwa Session Builder",
+  "version": "1.0.0",
+  "description": "Runs the Nagwa Session Builder on SAT / QMS. The code is fetched from GitHub; use the side panel to refresh it.",
+  "minimum_chrome_version": "138",
+  "permissions": ["userScripts", "storage", "sidePanel", "alarms", "tabs"],
+  "host_permissions": [
+    "https://content-tools.nagwa.com/*",
+    "https://qms.nagwa.com/*",
+    "https://qms-api.nagwa.com/*",
+    "https://docs.google.com/*",
+    "https://*.google.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Nagwa Session Builder" },
+  "side_panel": { "default_path": "panel.html" }
+}
