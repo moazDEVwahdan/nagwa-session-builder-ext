@@ -110,7 +110,7 @@ chrome.runtime.onMessage.addListener((m, sender, send) => {
 });
 async function status() {
   const { core, lastError } = await chrome.storage.local.get(['core', 'lastError']);
-  const tabs = (await toolTabs()).map(t => ({ id: t.id, title: t.title, url: t.url, connected: [...ports].some(p => p.tabId === t.id), stale: stale.has(t.id) }));
+  const tabs = (await toolTabs()).filter(t => /^https:\/\/(content-tools|qms)\.nagwa\.com\//.test(t.url)).map(t => ({ id: t.id, title: t.title, url: t.url, connected: [...ports].some(p => p.tabId === t.id), stale: stale.has(t.id) }));
   return { usOk: await usOk(), version: core && core.version, fetchedAt: core && core.fetchedAt, lastError, source: CORE_URL, tabs, staleCount: stale.size };
 }
 // make sure everything is in place whenever the worker wakes up
