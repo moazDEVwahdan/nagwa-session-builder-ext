@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.4
+// NSB-CORE-VERSION 6.5
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,8 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.4'; // keep in step with @version above (the panel shows it)
+const NSB_VERSION = '6.5';
+const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
   const ID12 = /^\d{12}$/;
@@ -727,7 +728,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     <button class="ibtn" id="min" title="Minimize">–</button><button class="ibtn" id="x" title="Close">×</button>
   </div>
   <div class="body">
-    <div class="sec"><div class="lbl">Data source</div>
+    <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens a fresh copy of the newest sheet template in your Google Drive">Get latest template</a></span></div>
       <div class="seg"><button class="sg on" id="m_link">Sheet link</button><button class="sg" id="m_paste">Paste data</button></div>
       <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div>
       <div id="p_paste" style="display:none"><div class="qcol"><div class="qh"><span>Paste the values from the sheet</span><span><a id="ptpl">template</a> · <a id="pclr">clear</a></span></div><textarea id="paste" spellcheck="false" placeholder="Session Name&#9;Revision on ...&#10;Session Type&#9;Final Revision&#10;..."></textarea></div>
@@ -1661,6 +1662,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   };
   const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
   R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
+  R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/copy', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/copy', '_blank'); } };
   R('#dry').onclick = () => go('BOTH', { dry: true });
   R('#en').onclick = () => go('EN'); R('#ar').onclick = () => go('AR'); R('#both').onclick = () => go('BOTH');
   R('#stop').onclick = () => { S.aborted = true; ui.status('stopped', 'Stopping…'); };
