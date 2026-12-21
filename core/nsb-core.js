@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.2
+// NSB-CORE-VERSION 6.3
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.2'; // keep in step with @version above (the panel shows it)
+const NSB_VERSION = '6.3'; // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
   const ID12 = /^\d{12}$/;
@@ -273,12 +273,14 @@ var NS_PURE = (() => {
     const out = { rows: [], problems: [] };
     const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     lines.forEach((line, i) => {
-      const c = line.split(/\t|,|;|\s{2,}|(?<=\d)\s+(?=[a-z_]+\s)|(?<=[a-z])\s+(?=\d{12})|(?<=\d{12})\s+(?=\d)/).map(x => x.trim().replace(/^"|"$/g, '').trim());
+      const c = line.split(/\t|,|;|\s{2,}|(?<=\d)\s+(?=[a-z_]+\s)|(?<=[a-z])\s+(?=\d{12})|(?<=[a-z])\s+(?=[Nn](?:ew|EW)?[#_]?\d)|(?<=\d{12})\s+(?=\d)/).map(x => x.trim().replace(/^"|"$/g, '').trim());
       if (i === 0 && !/\d/.test(c[0] || '')) return; // header row
       const [id, roleRaw, sec, after] = c; const n = out.rows.length + out.problems.length + 1;
       const role = ROLES[norm(roleRaw)];
       if (!id) { out.problems.push('line ' + (i + 1) + ': missing question id'); return; }
       if (!role) { out.problems.push('line ' + (i + 1) + ': unknown role "' + (roleRaw || '') + '"'); return; }
+      const ph = /^N(?:EW)?[#_ ]?(\d{1,2})(?:[#_ ]?ID)?$/i.exec(sec || ''); // N1 / N1_ID / NEW#1 = "the Nth section of the sheet's New Sections list" (its real id is filled in after the sections exist)
+      if (ph) { out.rows.push({ id, role, section: 'NEW#' + ph[1], after: ((String(after || '').match(/\d+/) || [''])[0]) }); return; }
       if (!ID12.test(sec || '')) { out.problems.push('line ' + (i + 1) + ': section must be a 12-digit id (got "' + (sec || '') + '")'); return; }
       out.rows.push({ id, role, section: sec, after: ((String(after || '').match(/\d+/) || [''])[0]) }); // "3", "Item 3", "after slide 3" all -> "3"
     });
@@ -1524,6 +1526,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     log('steps: ' + (STEPS.filter(x => has(x[0])).map(x => x[1]).join(' → ') || 'none') + (want.size < STEPS.length ? '   (the steps left out are assumed to be done already)' : ''));
 
     if (cfg.fromDeck) { ui.stage('sections'); log('new sections: ' + cfg.newTitles.map((t, i) => (cfg.newIdx[i] + 1) + '="' + t + '"').join(' · ')); await createNewSections(cfg, lang, rows); }
+    { const bad = []; q.rows.forEach(r => { const m = /^NEW#(\d+)$/.exec(r.section); if (!m) return; const id = cfg.sections[+m[1] - 1]; if (!id || /^NEW#/.test(id)) bad.push('N' + m[1]); else r.section = id; }); // CSV placeholders N1.. -> the real section ids
+      if (bad.length) throw new Error('the CSV uses ' + [...new Set(bad)].join(', ') + ' but the sheet has no such section (or it was not created)'); if (q.rows.length) log('  CSV placeholders N1.. replaced by the real section ids'); }
 
     // 2) sections + types
     const typeMap = {}; if (cfg.kind === 'regular') cfg.sections.forEach(i => typeMap[i] = 'regular'); else { cfg.sections.forEach(i => typeMap[i] = 'revision'); if (cfg.temp) typeMap[cfg.temp] = 'revision'; } cfg.oldSections.forEach(i => typeMap[i] = 'temp');
