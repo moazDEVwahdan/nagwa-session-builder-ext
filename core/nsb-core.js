@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.3
+// NSB-CORE-VERSION 6.4
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.3'; // keep in step with @version above (the panel shows it)
+const NSB_VERSION = '6.4'; // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
   const ID12 = /^\d{12}$/;
@@ -168,8 +168,8 @@ var NS_PURE = (() => {
   const rowsFromGviz = d => d.table.rows.map(r => (r.c || []).map(c => (c == null ? '' : String(c.f != null ? c.f : (c.v == null ? '' : c.v)))));
 
   function parseSpecLine(line) {
-    const m = line.match(/^\s*(\d+)\s*\(?(.*?)\)?\s*>\s*(\d+)\s*$/); if (!m) return null; // \"1(I{*})>1\" and \"1R{*}>1\"
-    const out = { x: +m[1], y: +m[3], I: [], R: [], Istar: false, Rstar: false };
+    const m = line.match(/^\s*(\d+)\s*\(?(.*?)\)?\s*>\s*(\d+|R)\s*$/i); if (!m) return null; // "1(I{*})>1", "1R{*}>1"; destination R = the Recap part of the new session: "1>R" / "OLD_MTID>R" = all recap slides of that old session
+    const toRecap = /^R$/i.test(m[3]), out = { x: m[1].length >= 12 ? m[1] : +m[1], y: toRecap ? 'R' : +m[3], toRecap, I: [], R: [], Istar: false, Rstar: false };
     const re = /([IR])\s*([{\[])\s*([\d\s,*]*)\s*[}\]]/gi; let k;
     while ((k = re.exec(m[2]))) {
       const kind = k[1].toUpperCase();
@@ -179,6 +179,7 @@ var NS_PURE = (() => {
       else out[kind].push(...nums);
     }
     out.I = [...new Set(out.I)].sort((a, b) => a - b); out.R = [...new Set(out.R)].sort((a, b) => a - b);
+    if (toRecap && !out.Istar && !out.Rstar && !out.I.length && !out.R.length) out.Rstar = true; // nothing chosen -> every recap slide
     return out;
   }
 
@@ -231,7 +232,8 @@ var NS_PURE = (() => {
       const s = parseSpecLine(line);
       if (!s) { cfg.errors.push('cannot read mapping line: ' + line); continue; }
       if (!s.Istar && !s.Rstar && !s.I.length && !s.R.length) { cfg.errors.push('mapping line selects nothing: ' + line); continue; }
-      const old = cfg.oldMeta[s.x - 1], section = cfg.sections[s.y - 1];
+      const byId = typeof s.x === 'string', old = byId ? s.x : cfg.oldMeta[s.x - 1], section = s.toRecap ? '__recap__' : cfg.sections[s.y - 1];
+      if (byId && !cfg.oldMeta.includes(old)) cfg.oldMeta.push(old);
       if (!old) { cfg.errors.push('line "' + line + '": there is no old metasession #' + s.x + ' (list has ' + cfg.oldMeta.length + ')'); continue; }
       if (!section) { cfg.errors.push('line "' + line + '": there is no new section #' + s.y + ' (list has ' + cfg.sections.length + ')'); continue; }
       cfg.recap.push(Object.assign({ old, section, line }, s));
@@ -989,7 +991,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const lesson = groups().filter(g => g !== rg && !/^No section/i.test(txt(g)));
     const iCards = lesson.flatMap(g => $$('.insert-session-slide-card', g).filter(c => /^Instructional/.test(txt(c))));
     const rAll = rg ? $$('.insert-session-slide-card', rg) : [];
-    const rCards = rAll.slice(0, Math.max(0, rAll.length - 1));
+    const rCards = rAll; // every recap slide (the Thank-you slide is no longer in the tool, so nothing is left out)
     const picks = [], missing = [];
     const iNums = spec.Istar ? iCards.map((_, i) => i + 1) : spec.I;
     const rNums = spec.Rstar ? rCards.map((_, i) => i + 1) : spec.R;
@@ -1010,8 +1012,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     for (const p of take) { p.c.scrollIntoView({ block: 'center' }); await sleep(200); p.c.querySelector('.insert-session-slide-card__head').click(); await sleep(250); }
     $$('.insert-session-sidebar button', activePage()).find(b => txt(b) === 'Add Selected').click(); await sleep(1200);
     const d = await waitFor(dlgOf, 8000, 'Add dialog');
-    const sel = $$('select', d)[0]; setVal(sel, destId); await sleep(500);
-    if (sel.value !== destId) throw new Error('destination not set');
+    const sel = $$('select', d)[0];
+    if (destId === '__recap__') { const o = [...sel.options].find(o => o.value === '__recap__') || [...sel.options].find(o => /^\s*(session )?recap|ملخص/i.test(o.textContent)); if (!o) throw new Error('the Add dialog has no Recap destination (options: ' + [...sel.options].map(o => o.textContent.trim()).join(' | ') + ')'); setVal(sel, o.value); await sleep(500); if (sel.value !== o.value) throw new Error('Recap destination not set'); }
+    else { setVal(sel, destId); await sleep(500); if (sel.value !== destId) throw new Error('destination not set'); }
     const want = $$('button', d).find(b => new RegExp(pos === 'begin' ? '^At the beginning' : '^At the end').test(txt(b))); if (want) want.click();
     await sleep(400);
     $$('button', d).find(b => /^Add (Slide|\d+ Items?)$/i.test(txt(b))).click();
@@ -1495,7 +1498,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     log('=== ' + lang + ' · metasession ' + cfg.metasession + (opts.dry ? ' · DRY RUN (nothing is changed)' : '') + (opts.resume ? ' · continuing after refresh' : '') + ' ===');
     cfg.warnings.forEach(w => log('  ⚠ ' + w));
     if (cfg.errors.length) { cfg.errors.forEach(e => log('  ✗ ' + e)); throw new Error('the sheet has ' + cfg.errors.length + ' problem(s) - fix them first, nothing was touched'); }
-    log('plan: ' + cfg.recap.map(m => m.old + ' ' + fmtSpec(m) + ' > section ' + m.section).join(' | '));
+    log('plan: ' + cfg.recap.map(m => m.old + ' ' + fmtSpec(m) + ' > ' + (m.section === '__recap__' ? 'RECAP' : 'section ' + m.section)).join(' | '));
     log('sections: ' + cfg.sections.map((x, k) => (k + 1) + (/^NEW#/.test(x) ? '=NEW "' + ((cfg.newTitles || [])[cfg.newIdx.indexOf(k)] || '?') + '" (will be created in QMS)' : '=' + x)).join(' · '));
     if (cfg.created.length) log('  "New ' + (lang === 'AR' ? 'Ar' : 'En') + ' Section ids {created by script}" row: ' + cfg.created.join(', '));
     if (opts.dry && cfg.pairs.length) { try { await qmsReadyOrThrow(); const bad = await checkTitles(cfg.pairs); bad.length ? bad.forEach(b => log('  ✗ ' + b)) : log('  ✓ ' + cfg.pairs.length + ' id/name pair(s) match QMS'); } catch (e) { log('  (id/name check skipped in the dry run: ' + e.message + ')'); } }
@@ -1562,7 +1565,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     ui.stage('slides'); ui.progress(0, cfg.recap.length, 'Old sessions');
     if (base) log('slides (the session already has ' + base + ' item(s); slides that are already in it are skipped)'); else log('slides');
     const tryOne = async (m, pos) => {
-      log('  ' + m.old + ' -> ' + m.section + (pos === 'begin' ? ' (beginning)' : ''));
+      log('  ' + m.old + ' -> ' + (m.section === '__recap__' ? 'Recap' : m.section) + (pos === 'begin' ? ' (beginning)' : ''));
       await openTab('Build Session'); await ensureTypes(typeMap);
       for (let k = 1; ; k++) {
         try { await openSource(m.old); break; } catch (e) { if (e.message === 'STOPPED' || k >= 2 || /could not be opened/.test(e.message)) throw e; log('  ⚠ ' + e.message + ' - trying once more'); }
