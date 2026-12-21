@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.5
+// NSB-CORE-VERSION 6.6
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.5';
+const NSB_VERSION = '6.6';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -1118,7 +1118,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
 
   // ---------- questions: Import Ordered List -> Add Prepared ----------
-  const importDlg = () => $$('[role=dialog]').find(d => vis(d) && /Ordered QMS import/i.test(txt(d)));
+  const importDlg = () => $$('[role=dialog]').find(d => vis(d) && /Ordered QMS import|Question Sheet|Paste from Google Sheets/i.test(txt(d)) && !!d.querySelector('.gsheet__grid, .question-sheet__row'));
   // ---------- arrange: put each imported question after its slide ("after slide" = N-th slide tile, counted over the slides only)
   // New Arrange dialog: tiles are selected by click, dropped on the "gap" between tiles, and the page is locked ("temporarily unavailable")
   // while it saves after every move - so every group of questions that belongs after the same slide is moved in ONE drag.
