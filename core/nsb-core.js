@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.7
+// NSB-CORE-VERSION 6.8
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.7';
+const NSB_VERSION = '6.8';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -276,16 +276,20 @@ var NS_PURE = (() => {
     const out = { rows: [], problems: [] };
     const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     lines.forEach((line, i) => {
-      const c = line.split(/\t|,|;|\s{2,}|(?<=\d)\s+(?=[a-z_]+\s)|(?<=[a-z])\s+(?=\d{12})|(?<=[a-z])\s+(?=[Nn](?:ew|EW)?[#_]?\d)|(?<=\d{12})\s+(?=\d)/).map(x => x.trim().replace(/^"|"$/g, '').trim());
+      const c = line.split(/\t|,|;|\s{2,}|(?<=\d)\s+(?=[a-z_]+\s)|(?<=[a-z])\s+(?=\d{12})|(?<=[a-z])\s+(?=[Nn](?:ew|EW)?[#_]?\d)|(?<=\b(?:qsa|clone|none))\s+(?=\d)|(?<=\d{12})\s+(?=\d)/).map(x => x.trim().replace(/^"|"$/g, '').trim());
       if (i === 0 && !/\d/.test(c[0] || '')) return; // header row
-      const [id, roleRaw, sec, after] = c; const n = out.rows.length + out.problems.length + 1;
+      const [id, roleRaw, sec, c4, c5] = c; const n = out.rows.length + out.problems.length + 1;
       const role = ROLES[norm(roleRaw)];
       if (!id) { out.problems.push('line ' + (i + 1) + ': missing question id'); return; }
       if (!role) { out.problems.push('line ' + (i + 1) + ': unknown role "' + (roleRaw || '') + '"'); return; }
+      // 4th column = status (none / qsa / clone), 5th = after slide. Old sheets (4th column = a slide number, no 5th) still work
+      let status = '', after = c5;
+      if (c4 !== undefined && c5 === undefined && /\d/.test(c4) && !/[a-z]/i.test(c4)) after = c4;
+      else if (c4 && !/^(none|empty|-|no)$/i.test(c4)) { if (/^(qsa|clone)$/i.test(c4)) status = c4.toLowerCase(); else { out.problems.push('line ' + (i + 1) + ': status must be empty / none / qsa / clone (got "' + c4 + '")'); return; } }
       const ph = /^N(?:EW)?[#_ ]?(\d{1,2})(?:[#_ ]?ID)?$/i.exec(sec || ''); // N1 / N1_ID / NEW#1 = "the Nth section of the sheet's New Sections list" (its real id is filled in after the sections exist)
-      if (ph) { out.rows.push({ id, role, section: 'NEW#' + ph[1], after: ((String(after || '').match(/\d+/) || [''])[0]) }); return; }
+      if (ph) { out.rows.push({ id, role, section: 'NEW#' + ph[1], status, after: ((String(after || '').match(/\d+/) || [''])[0]) }); return; }
       if (!ID12.test(sec || '')) { out.problems.push('line ' + (i + 1) + ': section must be a 12-digit id (got "' + (sec || '') + '")'); return; }
-      out.rows.push({ id, role, section: sec, after: ((String(after || '').match(/\d+/) || [''])[0]) }); // "3", "Item 3", "after slide 3" all -> "3"
+      out.rows.push({ id, role, section: sec, status, after: ((String(after || '').match(/\d+/) || [''])[0]) }); // "3", "Item 3", "after slide 3" all -> "3"
     });
     return out;
   }
@@ -770,6 +774,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     ['exam', 'Exam', 'Create the exam in the Exam section', ['The Exam (Temp) section is in the session', 'The session name is in the sheet (it becomes the exam title)']],
     ['import', 'Import', 'Import Ordered List from the CSV', ['Final CSV is filled: question id, role, section (12 digits)', 'Every section used in the CSV is in the session and Refresh is done', 'If the CSV has exam rows, the Exam section is in the session']],
     ['arrange', 'Arrange', 'Put each question after its slide', ['The slides are added and the questions are imported', 'The CSV 4th column ("after slide") is filled', 'The page is not saving (wait until it finishes)']],
+    ['qjobs', 'QSA / Clone', 'Press QSA or Clone on the questions marked qsa / clone in the CSV', ['The questions are imported (and arranged)', 'CSV 4th column = qsa or clone for the questions to move / copy (empty = stays as a view only)', 'The QMS tab is open and signed in']],
     ['compile', 'Compile', 'Click Compile on every non-Temp section', ['The slides and questions are in place', 'The non-Temp sections are in the session']]
   ];
   R('#chks').innerHTML = STEPS.map(([k, t, d]) => '<label class="chk" title="' + d + '"><input type="checkbox" id="st_' + k + '" checked>' + t + '</label>').join('');
@@ -1180,6 +1185,37 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     await waitSaved();
     log('  ✓ arranged: ' + moved + ' tile(s) moved after their slides');
     return moved;
+  }
+
+  /** QSA / Clone: every question marked in the CSV status column gets its QSA or Clone button pressed, then the tool's own "Clone (n)" / "QSA (n)" button runs the job */
+  async function runQuestionJobs(rowsQ) {
+    const want = rowsQ.filter(r => r.status === 'qsa' || r.status === 'clone'); if (!want.length) { log('  QSA / Clone: no question is marked - skipped'); return 0; }
+    await openTab('Build Session'); await sleep(1000);
+    const idOf = g => { let p = g; for (let k = 0; k < 6 && p; k++, p = p.parentElement) { const m = txt(p).match(/\b\d{12}\b/); if (m) return m[0]; } return ''; };
+    let total = 0;
+    for (const mode of ['clone', 'qsa']) {
+      const ids = [...new Set(want.filter(r => r.status === mode).map(r => r.id.split('.')[0]))]; if (!ids.length) continue;
+      const groups = $$('.session-item-job-pick').filter(vis), found = [];
+      for (const id of ids) {
+        const g = groups.find(x => idOf(x) === id), b = g && g.querySelector('[data-testid="question-' + mode + '-select"]');
+        if (!b) { log('  ⚠ ' + mode.toUpperCase() + ': question ' + id + ' has no ' + (mode === 'qsa' ? 'QSA' : 'Clone') + ' button (is its section a Temp section? is it imported?)'); continue; }
+        if (b.getAttribute('aria-pressed') !== 'true') { b.scrollIntoView({ block: 'center' }); await sleep(120); b.click(); await sleep(150); }
+        if (b.getAttribute('aria-pressed') === 'true') found.push(id); else log('  ⚠ ' + id + ': the ' + mode + ' button did not stay pressed');
+      }
+      if (!found.length) continue;
+      const bulk = await waitFor(() => $('[data-testid="question-jobs-' + mode + '"]'), 8000, 'the "' + (mode === 'qsa' ? 'QSA' : 'Clone') + ' (n)" button');
+      log('  ' + mode.toUpperCase() + ': ' + found.length + ' question(s) selected → pressing "' + txt(bulk) + '"');
+      bulk.click(); await sleep(1200);
+      // a confirm dialog may ask first: its main button is pressed
+      const dlg = () => $$('[role=dialog]').find(d => vis(d) && /clone|move|qsa/i.test(txt(d)));
+      const d = dlg(); if (d) { const bs = $$('button', d).filter(b => !/^(cancel|close|×|x)$/i.test(txt(b)) && !b.disabled); const go = bs[bs.length - 1]; if (go) { log('    confirm: "' + txt(go) + '"'); go.click(); } }
+      // wait until the job finishes (the tool shows "Cloned n questions." / "Moved n questions ..." or an error)
+      const done = () => /(Cloned|Moved) \d+ question|could not be (cloned|moved|started)/i.test(document.body.innerText);
+      await waitFor(done, 300000, 'the ' + mode + ' job to finish', 1500).catch(e => { if (e.message === 'STOPPED') throw e; log('  ⚠ ' + e.message + ' - check the page'); });
+      const m = (document.body.innerText.match(/(Cloned|Moved) \d+ question[^.\n]*\./i) || [])[0]; const er = (document.body.innerText.match(/\d+ questions? could not be (?:cloned|moved|started)\.?/i) || [])[0];
+      log('    ' + (m || 'finished') + (er ? ' ⚠ ' + er : '')); total += found.length; await waitSaved(); await sleep(1500);
+    }
+    return total;
   }
 
   async function importQuestions(rowsQ) {
@@ -1663,6 +1699,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       qAdded = await importQuestions(q.rows);
     } else if (has('import')) log('import ordered list: skipped (no valid question CSV)');
     if (has('arrange')) { log('arrange'); if (qOk) await arrangeQuestions(q.rows); else log('  skipped (no valid question CSV)'); }
+    if (has('qjobs')) { log('QSA / Clone'); if (qOk) await runQuestionJobs(q.rows); else log('  skipped (no valid question CSV)'); }
 
     // 5) compile every section that is not Temp (click only, no waiting)
     if (!has('compile')) log('compile: not selected - skipped'); else {
