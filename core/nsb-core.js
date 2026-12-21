@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.6
+// NSB-CORE-VERSION 6.7
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.6';
+const NSB_VERSION = '6.7';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -375,6 +375,8 @@ var NS_DECK = (() => {
         if (e.n === 'sp') {
           const tb = kid(e, 'txBody'); if (!tb) continue;
           const ps = paras(tb); if (!ps.some(p => p.text.trim())) continue;
+          const am = /^\s*after[_ ]?slide\s*:\s*([^\n]*)/i.exec(ps.map(p => p.text).join('\n').replace(/\u000b/g, '\n'));
+          if (am) { out.push({ type: 'after', spec: am[1].trim(), tagged: false, words: [], lang: 'both', paras: [], ...f }); continue; } // "after_slide: 1(I{1})" - where this slide goes (not slide content)
           const tag = parseTag(ps.map(p => p.text).join('\n').replace(/\u000b/g, '\n'));
           // the tag sits at the start of the first paragraph: remove it from there
           const first = ps.findIndex(p => p.text.trim()); const m = TAG.exec(ps[first].text);
@@ -422,8 +424,10 @@ var NS_DECK = (() => {
       const secEls = sl.elements.filter(e => e.type === 'section');
       const texts = sl.elements.filter(e => e.type === 'text' && e.paras.length);
       // a slide that only says "Section N" = the slides after it go into the N-th section of the session (the sheet's list); it is shared by EN and AR
-      if (!secEls.length && texts.length === 1 && sl.elements.every(e => e === texts[0] || (e.type === 'text' && !e.paras.length))) {
-        const m = /^section\s*(\d+)$/i.exec(norm(texts[0].paras.map(p => p.text).join(' ')));
+      if (!secEls.length && texts.length === 1 && sl.elements.every(e => e === texts[0] || e.type === 'after' || (e.type === 'text' && !e.paras.length))) {
+        const only = norm(texts[0].paras.map(p => p.text).join(' '));
+        if (/^(recap|ملخص)$/i.test(only)) { cur = sections.find(x => x.recap); if (!cur) { cur = { title: null, idx: 0, recap: true, slides: [], fromSlide: sl.n }; sections.push(cur); } continue; } // a slide that only says "Recap": the slides after it go to the Recap part of the session
+        const m = /^section\s*(\d+)$/i.exec(only);
         if (m) {
           const n = +m[1]; if (!n) { errors.push('slide ' + sl.n + ': "Section 0" is not valid (start from Section 1)'); cur = null; continue; }
           cur = sections.find(s => s.idx === n); if (!cur) { cur = { title: null, idx: n, slides: [], fromSlide: sl.n }; sections.push(cur); } continue;
@@ -436,7 +440,7 @@ var NS_DECK = (() => {
         if (!title) { errors.push('slide ' + sl.n + ': the section title is empty'); cur = null; continue; }
         cur = { title, idx: ++tagCount, slides: [], fromSlide: sl.n }; sections.push(cur); continue;
       }
-      const content = sl.elements.filter(e => !(e.type === 'text' && !e.paras.length));
+      const content = sl.elements.filter(e => e.type !== 'after' && !(e.type === 'text' && !e.paras.length));
       if (!content.length) continue;
       if (!cur) { errors.push('slide ' + sl.n + ' comes before the first section slide ("Section 1" or {section})'); continue; }
       // every content = 2 slides back to back inside a section: EN then AR. A {en} / {ar} tag anywhere on a slide makes the WHOLE slide EN / AR;
@@ -449,14 +453,22 @@ var NS_DECK = (() => {
       if (tagged && !hasBoth && tagged !== expected) warnings.push('slide ' + sl.n + ': tagged ' + tagged.toUpperCase() + ' but by pair order it should be ' + expected.toUpperCase() + ' (EN slide then AR slide)');
       const slideLang = tagged || (langs.size === 0 && !hasBoth ? expected : null);
       cur.cnt = cur.cnt || { en: 0, ar: 0 }; if (slideLang) cur.cnt[slideLang]++; else { cur.cnt.en++; cur.cnt.ar++; }
+      // after_slide (written on the EN slide only; its AR partner follows the same place): 0 = start of the section, end = end (default), x(I{n}) / x(R{n}) = after slide n of old session x
+      const afEl = sl.elements.find(e => e.type === 'after'); let after;
+      if (afEl) { const sp = afEl.spec.toLowerCase(), mm = /^(\d+)\s*\(?\s*([ir])\s*[{\[]\s*(\d+)\s*[}\]]\s*\)?$/.exec(sp);
+        after = /^0$/.test(sp) ? { kind: 'start' } : /^(end|last)?$/.test(sp) ? { kind: 'end' } : mm ? { kind: 'slide', x: +mm[1], k: mm[2].toUpperCase(), n: +mm[3] } : undefined;
+        if (!after) errors.push('slide ' + sl.n + ': cannot read "after_slide: ' + afEl.spec + '" (use 0, end, or e.g. 1(I{2}) / 1(R{1}))'); }
+      else if (slideLang === 'ar') after = cur.lastAfter;
+      if (slideLang !== 'ar') cur.lastAfter = after;
+      if (cur.recap && after && after.kind !== 'end') { warnings.push('slide ' + sl.n + ': after_slide is ignored inside Recap'); after = undefined; }
       const eff = e => (e.words || []).includes('both') ? 'both' : (e.tagged && e.lang !== 'both') ? e.lang : (slideLang || e.lang);
       const els = content.filter(e => { const l = eff(e); return l === lang || l === 'both'; });
       if (!els.length) continue; // nothing for this language on this slide
-      cur.slides.push({ n: sl.n, blocks: toBlocks(els) });
+      cur.slides.push({ n: sl.n, blocks: toBlocks(els), after });
     }
-    const named = sections.filter(s => s.title !== null).length; if (named && named !== sections.length) errors.push('the deck mixes {section} title slides with "Section N" slides - use one style');
-    sections.forEach(s => { if (s.cnt && s.cnt.en !== s.cnt.ar) warnings.push('section ' + (s.title ? '"' + s.title + '"' : s.idx) + ': ' + s.cnt.en + ' EN slide(s) but ' + s.cnt.ar + ' AR slide(s) - they should come in pairs'); });
-    sections.forEach(s => { if (!s.slides.length) warnings.push('section ' + (s.title ? '"' + s.title + '"' : s.idx) + ' has no ' + lang.toUpperCase() + ' slides'); });
+    const named = sections.filter(s => s.title !== null).length; if (named && named !== sections.filter(s => !s.recap).length) errors.push('the deck mixes {section} title slides with "Section N" slides - use one style');
+    sections.forEach(s => { if (s.cnt && s.cnt.en !== s.cnt.ar) warnings.push((s.recap ? 'Recap' : 'section ' + (s.title ? '"' + s.title + '"' : s.idx)) + ': ' + s.cnt.en + ' EN slide(s) but ' + s.cnt.ar + ' AR slide(s) - they should come in pairs'); });
+    sections.forEach(s => { if (!s.slides.length) warnings.push((s.recap ? 'Recap' : 'section ' + (s.title ? '"' + s.title + '"' : s.idx)) + ' has no ' + lang.toUpperCase() + ' slides'); });
     return { sections, errors, warnings, count: Math.max(0, ...sections.map(s => s.idx)) };
   }
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1304,7 +1316,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     // every slide of the deck for this language: its blocks and the layout the script would propose
     try {
       plan.sections.slice().sort((a, b) => a.idx - b.idx).forEach(sec => {
-        log('  Section ' + sec.idx + (sec.title ? ' "' + sec.title + '"' : '') + ': ' + sec.slides.length + ' slide(s)');
+        log((sec.recap ? '  Recap (the new session Recap part)' : '  Section ' + sec.idx + (sec.title ? ' "' + sec.title + '"' : '')) + ': ' + sec.slides.length + ' slide(s)');
         sec.slides.forEach(sl => {
           const lay = NS_DECK.proposeLayout(sl.blocks), rows = lay.rows.map(r => '[' + r.cells.map(c => c == null ? '·' : (c + 1)).join(' | ') + ']').join(' ');
           log('    slide ' + sl.n + ' - ' + sl.blocks.length + ' block(s), layout ' + (NS_DECK.singleColumn && lay.rows.every(r => r.cols === 1) ? 'single column' : rows));
@@ -1326,18 +1338,16 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   /** creates the sections that have a name but no id (grade / term / subject come from the session itself); an Arabic section is linked to the English one in the same position */
   async function createNewSections(cfg, lang, rows) {
     const titles = cfg.newTitles, key = 'nsb:newsec:' + cfg.metasession + ':' + lang, L = lang === 'AR' ? 'Ar' : 'En';
-    await qmsReadyOrThrow();
-    // ids that were typed together with a name must really be that section
-    if (cfg.pairs.length) { const bad = await checkTitles(cfg.pairs); if (bad.length) throw new Error('the section ids and names in the sheet do not match: ' + bad.join(' | ')); log('  ✓ ' + cfg.pairs.length + ' id/name pair(s) checked against QMS'); }
+    // QMS is contacted ONLY to create a section that does not exist yet - ids already in the sheet are trusted (no title checks)
     let saved = lsGet(key, null); if (!saved || JSON.stringify(saved.titles) !== JSON.stringify(titles)) saved = { titles, ids: [] };
     if (cfg.created.length) {
       if (JSON.stringify(saved.ids) === JSON.stringify(cfg.created)) log('  ✓ "New ' + L + ' Section ids {created by script}" matches what this tool made earlier');
       else if (!saved.ids.length && cfg.created.length === titles.length) {
-        const bad = await checkTitles(cfg.created.map((id, k) => ({ id, name: titles[k] }))); if (bad.length) throw new Error('"New ' + L + ' Section ids {created by script}" has ids this tool did not create for these names - ' + bad.join(' | ') + ' - clear that row');
-        saved.ids = cfg.created.slice(); lsSet(key, saved); log('  ✓ "New ' + L + ' Section ids {created by script}" checked against QMS and used');
+        saved.ids = cfg.created.slice(); lsSet(key, saved); log('  ✓ "New ' + L + ' Section ids {created by script}" used (no call to QMS)');
       } else throw new Error('"New ' + L + ' Section ids {created by script}" has ids this tool did not create for these names (the tool made ' + (saved.ids.length || 0) + ', the row has ' + cfg.created.length + ') - clear that row, or put the ids in "New ' + L + ' Sections" if the sections already exist');
     }
     if (saved.ids.length < titles.length) {
+      await qmsReadyOrThrow();
       const s0 = await getSessionJson(cfg.metasession); let subjectId = s0.meta.adminSubjectId, term = s0.meta.term ? 't' + s0.meta.term : null;
       if ((!subjectId || !term) && cfg.temp) { const ref = await bridge('qms', { job: { type: 'getSection', sectionId: cfg.temp }, ms: 40000 }, 45000); subjectId = subjectId || ref.subjectId; term = term || ref.termCode; }
       if (!subjectId || !term) throw new Error('could not find the subject / term of the session (subject ' + subjectId + ', term ' + term + ')');
@@ -1433,14 +1443,14 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const have = new Set((S0.items || []).filter(i => i.kind === 'slide').map(i => i.slideId));
     const jobs = [];
     const titleOf = id => { const o = (S0.sections || []).find(x => String(x.sectionId) === String(id)); return (o && o.title) || ''; };
-    plan.sections.forEach(sec => { const sid = cfg.sections[sec.idx - 1]; if (!sid) return; const stitle = sec.title || titleOf(sid) || cfg.secNames[sec.idx - 1] || ('Section ' + sec.idx); sec.slides.forEach(sl => jobs.push({ sid, title: stitle, sl, key: sid + '|' + sl.n })); });
+    plan.sections.forEach(sec => { const sid = sec.recap ? '__recap__' : cfg.sections[sec.idx - 1]; if (!sid) return; const stitle = sec.recap ? (lang === 'AR' ? 'ملخص' : 'Recap') : (sec.title || titleOf(sid) || cfg.secNames[sec.idx - 1] || ('Section ' + sec.idx)); sec.slides.forEach(sl => jobs.push({ sid, title: stitle, sl, key: sid + '|' + sl.n })); });
     const todo = jobs.filter(j => !(done[j.key] && have.has(done[j.key])));
     log('deck slides: ' + jobs.length + ' in total, ' + (jobs.length - todo.length) + ' already in the session, ' + todo.length + ' to create (about 50 s each)');
     if (!todo.length) return 0;
     const lays = await layoutStep(todo, lang, deckIdOf(deckLink(opts)) || 'deck');
     let n = 0; ui.progress(0, todo.length, 'New slides');
     const base = { sessionId: cfg.metasession, sourceSessionId: cfg.metasession, assets: [], slideTitle: 'Instructional item', slideType: 'instructional', inRecapZone: false, editorKind: 'widget' };
-    const mk = (j, blocks, slideId, save) => { const b = Object.assign({}, base, { slideId: slideId || null, sourceSlideId: slideId || null, widgetCanvas: NS_DECK.slideCanvas(blocks, lays[j.key], lang === 'AR'), tex: NS_DECK.slideTex(meta, cfg.metasession, j.title, blocks, lays[j.key]), sectionId: j.sid }); if (save) b.addToSession = true; else b.previewOnly = false; return b; };
+    const mk = (j, blocks, slideId, save) => { const b = Object.assign({}, base, { slideId: slideId || null, sourceSlideId: slideId || null, widgetCanvas: NS_DECK.slideCanvas(blocks, lays[j.key], lang === 'AR'), tex: NS_DECK.slideTex(meta, cfg.metasession, j.title, blocks, lays[j.key]), sectionId: j.sid }); if (j.sid === '__recap__') Object.assign(b, { sectionId: null, inRecapZone: true, preFinalKind: 'recap', destinationKind: 'session_recap' }); if (save) b.addToSession = true; else b.previewOnly = false; return b; };
     const hx = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, ' ');
     // tables and images (as Image Placeholder widgets: the link goes into "Image link") are built by request
     const one = async j => {
@@ -1468,7 +1478,40 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     // one at a time: the server answers 502 (gateway timeout) when it gets two at once
     const q = [...todo]; const worker = async () => { while (q.length) { const j = q.shift(); try { await one(j); } catch (e) { q.length = 0; throw e; } } };
     await worker();
+    try { await placeDeckSlides(cfg, jobs, done); } catch (e) { if (e.message === 'STOPPED') throw e; log('  ⚠ could not place the slides by after_slide: ' + e.message + ' (they stay at the end of their section)'); }
     return n;
+  }
+  /** after_slide: moves the deck slides that ask for a place (0 = start of the section, x(I{n}) / x(R{n}) = right after that slide taken from old session x) by saving the session order */
+  async function placeDeckSlides(cfg, jobs, done) {
+    const wanted = jobs.filter(j => j.sl.after && j.sl.after.kind !== 'end' && done[j.key]); if (!wanted.length) return 0;
+    log('after_slide: placing ' + wanted.length + ' slide(s)');
+    const anchors = {};
+    for (const a of [...new Set(wanted.filter(j => j.sl.after.kind === 'slide').map(j => j.sl.after.x + '|' + j.sl.after.k + j.sl.after.n))]) {
+      const [x, kn] = a.split('|'), old = cfg.oldMeta[+x - 1];
+      if (!old) { log('  ⚠ after_slide ' + x + '(' + kn + '): there is no old metasession #' + x); continue; }
+      try { await openSource(old); await waitFor(() => groups().length, 20000, 'source groups'); const r = resolveCards(kn[0] === 'R' ? { R: [+kn.slice(1)] } : { I: [+kn.slice(1)] }); if (r.picks[0]) anchors[a] = r.picks[0].id; else log('  ⚠ after_slide ' + x + '(' + kn[0] + '{' + kn.slice(1) + '}): that slide does not exist in ' + old); }
+      catch (e) { if (e.message === 'STOPPED') throw e; log('  ⚠ after_slide ' + x + '(' + kn + '): ' + e.message); }
+    }
+    await waitSaved();
+    const S1 = await getSessionJson(cfg.metasession), items = (S1.items || []).slice(), refs = S1.slideRefs || {}, last = {}; let moved = 0;
+    const before = items.map(i => i.slideId).join();
+    for (const j of wanted) {
+      const id = done[j.key], from = items.findIndex(i => i.kind === 'slide' && i.slideId === id); if (from < 0) { log('  ⚠ slide ' + id + ' is not in the session'); continue; }
+      const a = j.sl.after, ak = a.kind === 'start' ? 'start|' + j.sid : a.x + '|' + a.k + a.n;
+      const [it] = items.splice(from, 1); let at = -1;
+      if (last[ak]) { const li = items.findIndex(i => i.kind === 'slide' && i.slideId === last[ak]); if (li >= 0) at = li + 1; }
+      else if (a.kind === 'start') { const f = items.findIndex(i => i.sectionId === j.sid); at = f < 0 ? -1 : f; }
+      else { const src = anchors[ak], old = cfg.oldMeta[a.x - 1]; const ai = src ? items.findIndex(i => i.kind === 'slide' && (refs[i.slideId] || {}).sourceSlideId === src && (refs[i.slideId] || {}).sourceSessionId === old) : -1;
+        if (ai < 0) log('  ⚠ the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - slide ' + j.sl.n + ' stays at the end'); else if (items[ai].sectionId !== j.sid) log('  ⚠ the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is in another section - slide ' + j.sl.n + ' stays at the end of its own'); else at = ai + 1; }
+      if (at < 0) { items.splice(from, 0, it); continue; }
+      items.splice(at, 0, it); last[ak] = id; moved++;
+    }
+    if (items.map(i => i.slideId).join() === before) { log('  ✓ already in place'); return 0; }
+    S1.items = items;
+    const r = await apiJson('new-session/save', { sessionId: cfg.metasession, session: S1 });
+    if (r.st !== 200 || (r.j && r.j.ok === false)) throw new Error('save failed (HTTP ' + r.st + ') ' + ((r.j && (r.j.error || (r.j.detail && r.j.detail.userMessage))) || r.t.slice(0, 120)));
+    log('  ✓ ' + moved + ' slide(s) placed');
+    return moved;
   }
 
   // ---------- main ----------
