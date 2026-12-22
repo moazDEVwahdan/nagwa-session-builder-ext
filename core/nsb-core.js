@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.8
+// NSB-CORE-VERSION 6.9
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.8';
+const NSB_VERSION = '6.9';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -749,6 +749,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div>
       <div id="p_paste" style="display:none"><div class="qcol"><div class="qh"><span>Paste the values from the sheet</span><span><a id="ptpl">template</a> · <a id="pclr">clear</a></span></div><textarea id="paste" spellcheck="false" placeholder="Session Name&#9;Revision on ...&#10;Session Type&#9;Final Revision&#10;..."></textarea></div>
         <div class="hint" id="phint">Nothing pasted yet.</div></div></div>
+    <div class="sec"><div class="qh"><span class="lbl">Question CSV (optional)</span><span class="hint"><a id="csvclr">clear</a></span></div>
+      <div class="row"><button class="b ghost" id="csvEN" title="Upload the English question CSV (id, role, section, status, after slide)">EN CSV…</button><button class="b ghost" id="csvAR" title="Upload the Arabic question CSV">AR CSV…</button></div>
+      <div class="hint" id="csvhint">Read from the sheet. Upload a file to use it instead of the sheet's CSV cell.</div></div>
     <div class="sec"><div class="qh"><span class="lbl">Steps to run</span><span class="hint"><a id="sall">all</a> · <a id="snone">none</a></span></div>
       <div class="chks" id="chks"></div><div class="need" id="need"></div></div>
     <div class="sec"><div class="lbl">Run</div><div class="grid">
@@ -762,13 +765,13 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   document.body.appendChild(panel); window.__nsPanel = panel;
   const R = q => root.querySelector(q);
   R('#ver').textContent = 'v' + NSB_VERSION + ' · Nagwa';
-  const STAGES = [['session', 'Session'], ['sections', 'Sections'], ['slides', 'Slides'], ['questions', 'Questions'], ['compile', 'Compile']];
+  const STAGES = [['session', 'Session'], ['sections', 'Sections'], ['slides', 'Old Slides'], ['questions', 'Questions'], ['compile', 'Compile']];
   R('#steps').innerHTML = STAGES.map(([k, t]) => '<div class="step" data-k="' + k + '">' + t + '</div>').join('');
   // ---------- selectable steps (default: all) + what must be ready for them ----------
   const ALWAYS = ['The sheet data is loaded (Load / Paste) and the Dry run shows no ✗', 'The right metasession for this language (it is opened if it is not already open)', 'No other dialog is open in the tool (Import / Exam / Arrange)'];
   const STEPS = [
     ['sections', 'Sections', 'Add the new / exam / old sections and set their types', ['The new, Exam and Old section ids are filled in the sheet and exist in QMS', 'If anything is added the page reloads once and the run continues by itself']],
-    ['slides', 'Slides', 'Move the slides from the old sessions', ['The Sections step is done (all sections are in the session with the right types)', 'The old metasessions are exported (they open in "Insert old Session")', 'The x&gt;y mapping lines are filled (the Dry run checks them)']],
+    ['slides', 'Old Slides', 'Move the slides from the old sessions', ['The Sections step is done (all sections are in the session with the right types)', 'The old metasessions are exported (they open in "Insert old Session")', 'The x&gt;y mapping lines are filled (the Dry run checks them)']],
     ['newslides', 'New slides', 'Create the deck sections in QMS and add the deck slides', ['The sheet has a "Google Slides Link" row (no link = no new slides) and the deck follows the {section} / {en} / {ar} convention', 'The Bridge userscript is installed and https://qms.nagwa.com/sections is open in another tab (signed in)', 'The Sections step is done; the page reloads once after the slides are added']],
     ['refresh', 'Refresh', 'Refresh the new sections from QMS', ['The new sections and the Exam section are in the session', 'Needed when questions changed in QMS (a refresh that would lower a question count is cancelled)']],
     ['exam', 'Exam', 'Create the exam in the Exam section', ['The Exam (Temp) section is in the session', 'The session name is in the sheet (it becomes the exam title)']],
@@ -1723,7 +1726,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     log('sideways sheet: session in row ' + h.rowNo + (h.name ? ' - "' + h.name + '"' : '')); return h.rows;
   };
   try { const v = localStorage.getItem('nsb:rowno'); if (v) R('#rowno').value = v; } catch (e) {}
-  async function getRows(src) {
+  async function getRows0(src) {
     if (Array.isArray(src)) return src;
     if (typeof src === 'string' && src.includes('\t')) return orient(parseTSV(src));
     if (window.__nsRows) return orient(window.__nsRows);
@@ -1731,6 +1734,13 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const url = R('#url').value.trim(); if (!url) throw new Error('put the Google Sheet link first (or paste data)');
     window.__nsRows = await loadSheet(url); log('sheet loaded: ' + window.__nsRows.length + ' rows'); return orient(window.__nsRows);
   }
+  // question CSV files uploaded in the panel replace the sheet's "Final CSV" cell for that language
+  const CSV_UP = { EN: null, AR: null };
+  const cleanCsv = t => String(t || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').map(l => l.replace(/"/g, '').replace(/[,;]+\s*$/, '').trim()).filter(l => l && (/\d{12}|^new\s*[#_]?\d+/i.test(l))).join('\n');
+  const withUploads = rows => { rows = rows.map(r => r.slice()); for (const L of ['EN', 'AR']) { if (CSV_UP[L] == null) continue; const key = 'final csv for ' + L.toLowerCase(), i = rows.findIndex(r => String(r[0] || '').trim().toLowerCase().startsWith(key)), row = ['Final CSV for ' + (L === 'EN' ? 'En' : 'Ar') + ' Question', CSV_UP[L].text]; if (i >= 0) rows[i] = row; else rows.push(row); } return rows; };
+  const getRows = async src => withUploads(await getRows0(src));
+  const csvHint = () => { const h = R('#csvhint'); if (!h) return; const a = ['EN', 'AR'].filter(L => CSV_UP[L]).map(L => L + ': ' + CSV_UP[L].name + ' (' + CSV_UP[L].text.split('\n').length + ' lines)'); h.textContent = a.length ? 'Using: ' + a.join(' · ') + ' (instead of the sheet)' : 'Read from the sheet. Upload a file to use it instead of the sheet\'s CSV cell.'; };
+  const pickCsv = L => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,.tsv,.txt,text/csv,text/plain'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const text = cleanCsv(await f.text()); if (!text) { log('✗ ' + f.name + ': no question lines found (id, role, section ...)'); return; } CSV_UP[L] = { name: f.name, text }; csvHint(); log('question CSV ' + L + ': ' + f.name + ' → ' + text.split('\n').length + ' line(s) (used instead of the sheet)'); }; inp.click(); };
   window.__nsRun = async (src, lang, opts) => {
     opts = opts || {}; S.aborted = false; S.running = true;
     const langs = Array.isArray(lang) ? lang : (lang === 'BOTH' ? ['EN', 'AR'] : [lang]);
@@ -1743,6 +1753,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
   R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
   R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/copy', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/copy', '_blank'); } };
+  R('#csvEN').onclick = () => pickCsv('EN'); R('#csvAR').onclick = () => pickCsv('AR'); R('#csvclr').onclick = () => { CSV_UP.EN = CSV_UP.AR = null; csvHint(); };
   R('#dry').onclick = () => go('BOTH', { dry: true });
   R('#en').onclick = () => go('EN'); R('#ar').onclick = () => go('AR'); R('#both').onclick = () => go('BOTH');
   R('#stop').onclick = () => { S.aborted = true; ui.status('stopped', 'Stopping…'); };
