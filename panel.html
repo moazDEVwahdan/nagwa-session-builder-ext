@@ -21,10 +21,16 @@
   <button id="openSet">فتح إعدادات الإضافة</button>
 </div>
 <div id="err" class="err" hidden></div>
+<div id="upd" class="warn" hidden>
+  في <b>تحديث جديد</b> للكود على GitHub: <b id="updv"></b>
+  <button id="updGo">تحديث الآن</button>
+  <button id="updLater" class="sec">بعدين</button>
+</div>
 <div class="card">
   <div class="row"><span class="k">نسخة الكود</span><b id="ver">-</b></div>
   <div class="row"><span class="k">آخر تحديث من GitHub</span><span id="when">-</span></div>
   <div class="row"><span class="k">المصدر</span><a id="src" target="_blank">GitHub</a></div>
+  <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="auto"> حدّث تلقائياً من غير ما تسألني</label>
   <button id="refresh">تحديث الكود من GitHub</button>
   <button id="reload" class="sec" disabled>إعادة تحميل تابات الأدوات</button>
   <div id="hint" class="k" style="margin-top:6px" hidden></div>

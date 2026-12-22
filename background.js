@@ -16,20 +16,22 @@ let stale = new Set(); let lastAuto = 0;
 
 async function setStale(ids) { stale = new Set(ids); await chrome.storage.session.set({ stale: [...ids] }); badge(); }
 async function loadStale() { stale = new Set((await chrome.storage.session.get('stale')).stale || []); }
-const badge = () => { chrome.action.setBadgeText({ text: stale.size ? '↑' : '' }); chrome.action.setBadgeBackgroundColor({ color: '#16a34a' }); };
+const badge = async () => {
+  const { pending, dismissed } = await chrome.storage.local.get(['pending', 'dismissed']);
+  const upd = pending && keyOf(pending) !== dismissed;
+  chrome.action.setBadgeText({ text: upd ? 'NEW' : stale.size ? '↑' : '' }); chrome.action.setBadgeBackgroundColor({ color: upd ? '#f59e0b' : '#16a34a' });
+};
 const toolTabs = async () => (await chrome.tabs.query({})).filter(t => isToolUrl(t.url));
 
 // ---------- core code from GitHub ----------
-async function fetchCore() {
+async function fetchRemote() {
   const r = await fetch(CORE_URL + '?t=' + Date.now(), { cache: 'no-store' });
   if (!r.ok) throw new Error('GitHub answered HTTP ' + r.status + ' for ' + CORE_PATH);
   const code = await r.text(), m = /NSB-CORE-VERSION\s+([\w.]+)/.exec(code.slice(0, 300));
   if (!m) throw new Error('the file on GitHub is not the core file (no NSB-CORE-VERSION line)');
-  const old = (await chrome.storage.local.get('core')).core;
-  const changed = !old || old.code !== code;
-  await chrome.storage.local.set({ core: { code, version: m[1], fetchedAt: Date.now() } });
-  return changed;
+  return { code, version: m[1] };
 }
+const keyOf = p => p ? p.version + ':' + p.code.length : '';
 async function usOk() { try { await chrome.userScripts.getScripts(); return true; } catch (e) { return false; } }
 async function register() {
   const { core } = await chrome.storage.local.get('core'); if (!core) return false;
@@ -48,23 +50,44 @@ async function register() {
   ]);
   return true;
 }
-/** fetch the core; register it when it changed (or when nothing is registered). Returns a status object. */
-async function refresh(force) {
-  let changed = false, error = '';
-  try { changed = await fetchCore(); } catch (e) { error = String(e && e.message || e); }
+/** mode 'apply' = fetch the core and use it now. mode 'check' = fetch it; a newer one is kept as a PENDING update (badge + notification + side panel banner)
+ *  and only used when the person says so, unless nothing is installed yet or "update automatically" is on. */
+async function refresh(mode) {
+  if (mode === true) mode = 'apply'; if (!mode) mode = 'check';
+  let changed = false, error = '', remote = null;
+  try { remote = await fetchRemote(); } catch (e) { error = String(e && e.message || e); }
+  const { core, autoUpdate } = await chrome.storage.local.get(['core', 'autoUpdate']);
+  if (remote) {
+    const differs = !core || core.code !== remote.code;
+    if (!differs) { await chrome.storage.local.remove('pending'); await chrome.storage.local.set({ core: Object.assign({}, core, { fetchedAt: Date.now() }) }); }
+    else if (mode === 'apply' || !core || autoUpdate) { await chrome.storage.local.set({ core: { code: remote.code, version: remote.version, fetchedAt: Date.now() } }); await chrome.storage.local.remove('pending'); changed = true; }
+    else { await chrome.storage.local.set({ pending: { code: remote.code, version: remote.version, seenAt: Date.now() } }); await announce(remote); }
+  }
   try {
     const have = (await usOk()) ? (await chrome.userScripts.getScripts()).length : 0;
-    if (changed || force || !have) { const ok = await register(); if (ok && changed) await setStale((await toolTabs()).map(t => t.id)); }
+    if (changed || mode === 'apply' || !have) { const ok = await register(); if (ok && changed) await setStale((await toolTabs()).map(t => t.id)); }
   } catch (e) { error = error || 'register: ' + String(e && e.message || e); }
   await chrome.storage.local.set({ lastError: error });
+  await badge();
   return { changed, error };
 }
-const autoRefresh = () => { if (Date.now() - lastAuto < 60000) return; lastAuto = Date.now(); refresh(false); };
+/** a newer core was found: one notification per version (the buttons apply it or leave it for later) */
+async function announce(remote) {
+  const k = keyOf(remote), { notified } = await chrome.storage.local.get('notified'); if (notified === k) return;
+  await chrome.storage.local.set({ notified: k });
+  try {
+    chrome.notifications.create('nsb-update', { type: 'basic', iconUrl: chrome.runtime.getURL('icon.png'), title: 'Nagwa Session Builder - \u062a\u062d\u062f\u064a\u062b \u062c\u062f\u064a\u062f v' + remote.version, message: '\u0641\u064a \u0643\u0648\u062f \u062c\u062f\u064a\u062f \u0639\u0644\u0649 GitHub. \u062d\u062f\u0651\u062b \u0627\u0644\u0622\u0646 \u0623\u0648 \u0623\u062c\u0651\u0644\u0647 \u0644\u0645\u0627 \u062a\u062d\u0628.', buttons: [{ title: '\u062a\u062d\u062f\u064a\u062b \u0627\u0644\u0622\u0646' }, { title: '\u0628\u0639\u062f\u064a\u0646' }], requireInteraction: true, priority: 2 });
+  } catch (e) {}
+}
+chrome.notifications.onButtonClicked.addListener((id, i) => { if (id !== 'nsb-update') return; if (i === 0) refresh('apply'); else dismissUpdate(); chrome.notifications.clear(id); });
+chrome.notifications.onClicked.addListener(id => { if (id === 'nsb-update') chrome.notifications.clear(id); });
+async function dismissUpdate() { const { pending } = await chrome.storage.local.get('pending'); await chrome.storage.local.set({ dismissed: keyOf(pending) }); await badge(); }
+const autoRefresh = () => { if (Date.now() - lastAuto < 60000) return; lastAuto = Date.now(); refresh('check'); };
 
-chrome.runtime.onInstalled.addListener(() => { chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }); refresh(true); });
-chrome.runtime.onStartup.addListener(() => { chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }); loadStale().then(() => refresh(false)); });
+chrome.runtime.onInstalled.addListener(() => { chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }); refresh('apply'); });
+chrome.runtime.onStartup.addListener(() => { chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }); loadStale().then(() => refresh('check')); });
 chrome.alarms.create('nsb-poll', { periodInMinutes: 5 });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'nsb-poll') refresh(false); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'nsb-poll') refresh('check'); });
 chrome.tabs.onUpdated.addListener((id, ch, tab) => { if (ch.status === 'loading' && isToolUrl(tab.url)) { stale.delete(id); chrome.storage.session.set({ stale: [...stale] }); badge(); autoRefresh(); } });
 chrome.tabs.onRemoved.addListener(id => { if (stale.delete(id)) { chrome.storage.session.set({ stale: [...stale] }); badge(); } });
 
@@ -101,7 +124,10 @@ chrome.runtime.onUserScriptConnect.addListener(port => {
 chrome.runtime.onMessage.addListener((m, sender, send) => {
   if (!m || sender.id !== chrome.runtime.id || sender.tab) return;
   (async () => {
-    if (m.t === 'refresh') { const r = await refresh(true); send(Object.assign(r, await status())); }
+    if (m.t === 'refresh' || m.t === 'apply-update') { const r = await refresh('apply'); send(Object.assign(r, await status())); }
+    else if (m.t === 'check') { const r = await refresh('check'); send(Object.assign(r, await status())); }
+    else if (m.t === 'dismiss-update') { await dismissUpdate(); send(await status()); }
+    else if (m.t === 'set-auto') { await chrome.storage.local.set({ autoUpdate: !!m.v }); if (m.v) await refresh('check'); send(await status()); }
     else if (m.t === 'reload-tabs') { for (const t of await toolTabs()) chrome.tabs.reload(t.id); send(await status()); }
     else if (m.t === 'open-ext-settings') { chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id }); send({}); }
     else send(await status());
@@ -109,9 +135,9 @@ chrome.runtime.onMessage.addListener((m, sender, send) => {
   return true;
 });
 async function status() {
-  const { core, lastError } = await chrome.storage.local.get(['core', 'lastError']);
+  const { core, lastError, pending, dismissed, autoUpdate } = await chrome.storage.local.get(['core', 'lastError', 'pending', 'dismissed', 'autoUpdate']);
   const tabs = (await toolTabs()).filter(t => /^https:\/\/(content-tools|qms)\.nagwa\.com\//.test(t.url)).map(t => ({ id: t.id, title: t.title, url: t.url, connected: [...ports].some(p => p.tabId === t.id), stale: stale.has(t.id) }));
-  return { usOk: await usOk(), version: core && core.version, fetchedAt: core && core.fetchedAt, lastError, source: CORE_URL, tabs, staleCount: stale.size };
+  return { usOk: await usOk(), version: core && core.version, fetchedAt: core && core.fetchedAt, lastError, source: CORE_URL, tabs, staleCount: stale.size, pending: pending ? { version: pending.version, dismissed: keyOf(pending) === dismissed } : null, autoUpdate: !!autoUpdate };
 }
 // make sure everything is in place whenever the worker wakes up
-loadStale().then(async () => { if (!(await chrome.storage.local.get('core')).core) refresh(true); });
+loadStale().then(async () => { if (!(await chrome.storage.local.get('core')).core) refresh('apply'); });
