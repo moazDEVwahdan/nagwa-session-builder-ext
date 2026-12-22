@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.14
+// NSB-CORE-VERSION 6.15
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.14';
+const NSB_VERSION = '6.15';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -674,7 +674,7 @@ else (function () {
   const root = panel.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
 *{box-sizing:border-box}
-.card{width:600px;max-width:calc(100vw - 32px);max-height:92vh;display:flex;flex-direction:column;background:#fff;color:#1f2937;font:13px/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;border-radius:16px;box-shadow:0 18px 50px rgba(30,41,90,.28),0 0 0 1px rgba(99,102,241,.12);overflow:hidden;animation:in .35s cubic-bezier(.2,.9,.3,1.2)}
+.card{width:600px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;background:#fff;color:#1f2937;font:13px/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;border-radius:16px;box-shadow:0 18px 50px rgba(30,41,90,.28),0 0 0 1px rgba(99,102,241,.12);overflow:hidden;animation:in .35s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes in{from{opacity:0;transform:translateY(-12px) scale(.97)}to{opacity:1;transform:none}}
 .head{display:flex;align-items:center;gap:10px;padding:14px 16px;background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff;cursor:move;user-select:none}
 .logo{width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:16px}
@@ -686,9 +686,9 @@ else (function () {
 @keyframes spin{to{transform:rotate(360deg)}}
 .ibtn{border:0;background:rgba(255,255,255,.18);color:#fff;width:28px;height:28px;border-radius:9px;cursor:pointer;font-size:15px;line-height:1;transition:background .15s}
 .ibtn:hover{background:rgba(255,255,255,.34)}
-.body{padding:18px 16px 16px;display:flex;flex-direction:column;gap:18px;overflow:auto}
+.body{padding:12px 14px 12px;display:flex;flex-direction:column;gap:10px;overflow:visible}
 .card.min .body{display:none}
-.sec{display:flex;flex-direction:column;gap:9px}
+.sec{display:flex;flex-direction:column;gap:6px}
 .lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:#6b7280}
 .row{display:flex;gap:8px}
 input{flex:1;min-width:0;padding:10px 12px;border:1.5px solid #e5e7eb;border-radius:10px;font:inherit;outline:0;background:#f9fafb;transition:border-color .15s,box-shadow .15s,background .15s}
@@ -717,14 +717,14 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 .bar.run i{background:linear-gradient(90deg,#6366f1,#ec4899,#6366f1);background-size:200% 100%;animation:sh 1.4s linear infinite}
 @keyframes sh{to{background-position:-200% 0}}
 .cap{display:flex;justify-content:space-between;font-size:11px;color:#6b7280;min-height:16px}
-.guide{font-size:12.5px;line-height:1.8;color:#1f2937}
+.guide{max-height:74vh;overflow:auto;padding-left:4px;font-size:12.5px;line-height:1.8;color:#1f2937}
 .guide .gh{margin:16px 0 8px;padding:8px 12px;border-radius:10px;color:#fff;font-weight:700;font-size:13px;background:linear-gradient(135deg,#4f46e5,#7c3aed)}.guide .gh:first-child{margin-top:0}
 .guide .gt{font-size:15px;font-weight:800;color:#312e81;margin:0 0 2px}.guide .gs{color:#6b7280;margin:0 0 6px}
 .guide .gc{margin:0 0 8px;padding:9px 12px 8px;background:#fff;border:1px solid #e5e7eb;border-right:4px solid #6366f1;border-radius:10px;box-shadow:0 1px 3px rgba(15,23,42,.06)}
 .guide .gl{display:inline-block;direction:ltr;unicode-bidi:isolate;font:700 11.5px ui-monospace,Menlo,Consolas,monospace;color:#4338ca;background:#eef2ff;border-radius:6px;padding:1px 8px;margin-bottom:4px}
 .guide .ln{unicode-bidi:plaintext;text-align:start;padding-right:14px;position:relative}.guide .ln.bl:before{content:'';position:absolute;right:2px;top:.75em;width:5px;height:5px;border-radius:50%;background:#818cf8}
 .guide .ln.sub{margin-right:16px;color:#4b5563}.guide .ln.sp{height:6px}
-.log{background:#0f172a;color:#cbd5e1;border-radius:12px;padding:12px 14px;max-height:300px;min-height:130px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
+.log{background:#0f172a;color:#cbd5e1;border-radius:12px;padding:12px 14px;max-height:110px;min-height:80px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
 .log div{padding:2px 0;white-space:pre-wrap;animation:fade .25s}
 @keyframes fade{from{opacity:0;transform:translateX(-4px)}}
 .log .m{color:#64748b}.log .ok{color:#6ee7b7}.log .w{color:#fcd34d}.log .e{color:#fca5a5;font-weight:700}
@@ -753,7 +753,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   <div class="body">
     <div class="seg"><button class="sg on" id="t_run">Run</button><button class="sg" id="t_guide">Guide</button></div>
     <div id="v_guide" style="display:none"><div class="guide" id="gbody">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="greload">reload</a></div></div>
-    <div id="v_run" style="display:flex;flex-direction:column;gap:18px">
+    <div id="v_run" style="display:flex;flex-direction:column;gap:10px">
     <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens the template sheet - use File > Make a copy">Open template sheet</a></span></div>
       <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div></div>
     <div class="sec"><div class="qh"><span class="lbl">Question CSV (optional)</span><span class="hint"><a id="csvclr">clear</a></span></div>
