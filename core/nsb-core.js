@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.11
+// NSB-CORE-VERSION 6.13
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.11';
+const NSB_VERSION = '6.13';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -674,7 +674,7 @@ else (function () {
   const root = panel.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
 *{box-sizing:border-box}
-.card{width:440px;max-width:calc(100vw - 32px);max-height:92vh;display:flex;flex-direction:column;background:#fff;color:#1f2937;font:13px/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;border-radius:16px;box-shadow:0 18px 50px rgba(30,41,90,.28),0 0 0 1px rgba(99,102,241,.12);overflow:hidden;animation:in .35s cubic-bezier(.2,.9,.3,1.2)}
+.card{width:600px;max-width:calc(100vw - 32px);max-height:92vh;display:flex;flex-direction:column;background:#fff;color:#1f2937;font:13px/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;border-radius:16px;box-shadow:0 18px 50px rgba(30,41,90,.28),0 0 0 1px rgba(99,102,241,.12);overflow:hidden;animation:in .35s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes in{from{opacity:0;transform:translateY(-12px) scale(.97)}to{opacity:1;transform:none}}
 .head{display:flex;align-items:center;gap:10px;padding:14px 16px;background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff;cursor:move;user-select:none}
 .logo{width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:16px}
@@ -717,7 +717,13 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 .bar.run i{background:linear-gradient(90deg,#6366f1,#ec4899,#6366f1);background-size:200% 100%;animation:sh 1.4s linear infinite}
 @keyframes sh{to{background-position:-200% 0}}
 .cap{display:flex;justify-content:space-between;font-size:11px;color:#6b7280;min-height:16px}
-.guide{font-size:12px;line-height:1.75;color:#1f2937}.guide h4{margin:14px 0 6px;font-size:13px;color:#4338ca;border-bottom:1px solid #e5e7eb;padding-bottom:4px}.guide .g{margin:0 0 7px;padding:7px 10px;background:#f9fafb;border-radius:8px}.guide .g b{display:block;direction:ltr;text-align:right;color:#111827}.guide .g.ex b{font-family:ui-monospace,Menlo,monospace}
+.guide{font-size:12.5px;line-height:1.8;color:#1f2937}
+.guide .gh{margin:16px 0 8px;padding:8px 12px;border-radius:10px;color:#fff;font-weight:700;font-size:13px;background:linear-gradient(135deg,#4f46e5,#7c3aed)}.guide .gh:first-child{margin-top:0}
+.guide .gt{font-size:15px;font-weight:800;color:#312e81;margin:0 0 2px}.guide .gs{color:#6b7280;margin:0 0 6px}
+.guide .gc{margin:0 0 8px;padding:9px 12px 8px;background:#fff;border:1px solid #e5e7eb;border-right:4px solid #6366f1;border-radius:10px;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+.guide .gl{display:inline-block;direction:ltr;unicode-bidi:isolate;font:700 11.5px ui-monospace,Menlo,Consolas,monospace;color:#4338ca;background:#eef2ff;border-radius:6px;padding:1px 8px;margin-bottom:4px}
+.guide .ln{unicode-bidi:plaintext;text-align:start;padding-right:14px;position:relative}.guide .ln.bl:before{content:'';position:absolute;right:2px;top:.75em;width:5px;height:5px;border-radius:50%;background:#818cf8}
+.guide .ln.sub{margin-right:16px;color:#4b5563}.guide .ln.sp{height:6px}
 .log{background:#0f172a;color:#cbd5e1;border-radius:12px;padding:12px 14px;max-height:300px;min-height:130px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
 .log div{padding:2px 0;white-space:pre-wrap;animation:fade .25s}
 @keyframes fade{from{opacity:0;transform:translateX(-4px)}}
@@ -746,7 +752,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   </div>
   <div class="body">
     <div class="seg"><button class="sg on" id="t_run">Run</button><button class="sg" id="t_guide">Guide</button></div>
-    <div id="v_guide" style="display:none"><div class="guide" id="gbody" dir="rtl">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="greload">reload</a></div></div>
+    <div id="v_guide" style="display:none"><div class="guide" id="gbody">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="greload">reload</a></div></div>
     <div id="v_run" style="display:flex;flex-direction:column;gap:18px">
     <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens the template sheet - use File > Make a copy">Open template sheet</a></span></div>
       <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div></div>
@@ -835,7 +841,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   const GUIDE_GID = 2026122201; let guideDone = false;
   const esc = t => String(t == null ? '' : t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const showTab = g => { R('#t_run').classList.toggle('on', !g); R('#t_guide').classList.toggle('on', g); R('#v_run').style.display = g ? 'none' : 'flex'; R('#v_guide').style.display = g ? '' : 'none'; if (g && !guideDone) loadGuide(); };
-  const guideHtml = rows => rows.filter(r => r.some(c => String(c || '').trim())).map((r, i) => { const a = String(r[0] || '').trim(), b = String(r[1] || '').trim(); if (i === 0) return '<h4 style="margin-top:0">' + esc(a) + '</h4>' + (b ? '<div class="g">' + esc(b) + '</div>' : ''); if (a && !b) return '<h4>' + esc(a) + '</h4>'; return '<div class="g' + (/[>]/.test(a) && a.length < 24 ? ' ex' : '') + '"><b>' + esc(a) + '</b>' + esc(b) + '</div>'; }).join('');
+  const guideLines = b => String(b || '').split('\n').map(l => { if (!l.trim()) return '<div class="ln sp"></div>'; const sub = /^\s{2,}/.test(l), t = l.trim().replace(/^[•\-]\s*/, ''), bl = /^\s*•/.test(l) || /^\s+-/.test(l); return '<div class="ln' + (bl ? ' bl' : '') + (sub ? ' sub' : '') + '" dir="auto">' + esc(t) + '</div>'; }).join('');
+  const guideHtml = rows => rows.filter(r => r.some(c => String(c || '').trim())).map((r, i) => { const a = String(r[0] || '').trim(), b = String(r[1] || '').trim(); if (i === 0) return '<div class="gt" dir="auto">' + esc(a) + '</div>' + (b ? '<div class="gs" dir="auto">' + esc(b) + '</div>' : ''); if (a && !b) return '<div class="gh" dir="auto">' + esc(a) + '</div>'; return '<div class="gc"><span class="gl">' + esc(a) + '</span>' + guideLines(b) + '</div>'; }).join('');
   async function loadGuide() {
     const box = R('#gbody'); const key = 'nsb:guide';
     try { box.textContent = 'Loading…'; const rows = await loadSheet('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit?gid=' + GUIDE_GID, false); const h = guideHtml(rows); box.innerHTML = h; guideDone = true; try { localStorage.setItem(key, h); } catch (e) {} }
@@ -1408,8 +1415,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       const sh = host.attachShadow({ mode: 'open' });
       sh.innerHTML = `<style>
 *{box-sizing:border-box}.ov{position:absolute;inset:0;background:rgba(15,23,42,.55);display:grid;place-items:center;font:13px/1.45 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#1f2937}
-.dlg{width:min(1000px,94vw);max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.45);overflow:hidden}
-.hd{padding:14px 18px;background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff}.hd b{font-size:15px}.hd div{font-size:12px;opacity:.9;margin-top:2px}
+.dlg{width:min(620px,94vw);max-height:92vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.45);overflow:hidden}
+.hd{cursor:move;user-select:none;padding:14px 18px;background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff}.hd b{font-size:15px}.hd div{font-size:12px;opacity:.9;margin-top:2px}
 .bd{padding:14px 18px;overflow:auto;display:flex;flex-direction:column;gap:14px;background:#f8fafc}
 .sl{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px}.sl h4{margin:0 0 8px;font-size:12px;color:#475569;display:flex;gap:8px;align-items:center}.sl h4 i{font-style:normal;background:#eef2ff;color:#4338ca;border-radius:999px;padding:1px 8px;font-size:11px}
 .row{display:flex;gap:6px;align-items:stretch;margin-bottom:6px}.ctl{display:flex;flex-direction:column;gap:2px;width:66px;flex:none}
@@ -1421,8 +1428,12 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 .add{font:12px system-ui;border:1px dashed #94a3b8;background:#fff;border-radius:8px;padding:3px 10px;cursor:pointer;color:#475569}
 .ft{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:12px 18px;border-top:1px solid #e2e8f0;background:#fff}.ft span{flex:1;color:#64748b;font-size:12px}
 .b{font:600 13px system-ui;border:0;border-radius:10px;padding:9px 16px;cursor:pointer}.b.p{background:#4f46e5;color:#fff}.b.s{background:#eef2ff;color:#4338ca}.b.c{background:#f1f5f9;color:#475569}
-</style><div class="ov"><div class="dlg"><div class="hd"><b>Slide layouts</b><div>Drag an element into a cell. Rows go top to bottom; a row can have 1 to 4 columns. ${AR ? 'Arabic slides: the first column is on the RIGHT.' : 'The first column is on the LEFT.'} The script proposed these from the positions on your slides.</div></div><div class="bd"></div><div class="ft"><span></span><button class="b c" id="cancel">Cancel run</button><button class="b s" id="acc">Accept all proposals</button><button class="b p" id="go">Build all</button></div></div></div>`;
+</style><div class="ov"><div class="dlg"><div class="hd"><b>Slide layouts</b><div>Drag an element into a cell (drag this header to move the window). Rows go top to bottom; a row can have 1 to 4 columns. ${AR ? 'Arabic slides: the first column is on the RIGHT.' : 'The first column is on the LEFT.'} The script proposed these from the positions on your slides.</div></div><div class="bd"></div><div class="ft"><span></span><button class="b c" id="cancel">Cancel run</button><button class="b s" id="acc">Accept all proposals</button><button class="b p" id="go">Build all</button></div></div></div>`;
       const bd = sh.querySelector('.bd'); let drag = null;
+      { const dlg = sh.querySelector('.dlg'), hd = sh.querySelector('.hd'); let ox = 0, oy = 0, sx = 0, sy = 0, on = false;
+        hd.addEventListener('mousedown', e => { on = true; sx = e.clientX - ox; sy = e.clientY - oy; e.preventDefault(); });
+        window.addEventListener('mousemove', e => { if (!on) return; ox = e.clientX - sx; oy = e.clientY - sy; dlg.style.transform = 'translate(' + ox + 'px,' + oy + 'px)'; });
+        window.addEventListener('mouseup', () => { on = false; }); }
       const save = j => { store[j.sl.n] = NS_DECK.clone(L[j.key]); lsSet('nsb:layouts:' + deckId, store); };
       const tidy = j => { L[j.key].rows = L[j.key].rows.filter(r => r.cells.some(c => c != null)); if (!L[j.key].rows.length) L[j.key] = NS_DECK.singleColumn(j.sl.blocks.length); };
       const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
