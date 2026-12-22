@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.13
+// NSB-CORE-VERSION 6.14
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.13';
+const NSB_VERSION = '6.14';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -730,8 +730,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 .log .m{color:#64748b}.log .ok{color:#6ee7b7}.log .w{color:#fcd34d}.log .e{color:#fca5a5;font-weight:700}
 .log .h{color:#fff;font-weight:700;margin-top:10px}.log .t{color:#a5b4fc;font-weight:700;margin:12px 0 4px;padding-top:10px;border-top:1px solid #1e293b}
 .log div:first-child{margin-top:0;border-top:0;padding-top:2px}
-.chks{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.chk{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1.5px solid #e5e7eb;border-radius:9px;background:#f9fafb;cursor:pointer;font-size:12px;font-weight:600;color:#374151;user-select:none;transition:all .15s}
+.chks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.chk{display:flex;align-items:center;gap:7px;padding:6px 8px;border:1.5px solid #e5e7eb;border-radius:9px;background:#f9fafb;cursor:pointer;font-size:12px;font-weight:600;color:#374151;user-select:none;transition:all .15s}
 .chk.on{border-color:#6366f1;background:#eef2ff;color:#4338ca}
 .chk input{flex:none;width:14px;height:14px;min-width:0;padding:0;margin:0;box-shadow:none}
 .need{font-size:11px;line-height:1.55;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:9px 12px}
