@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.10
+// NSB-CORE-VERSION 6.11
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.10';
+const NSB_VERSION = '6.11';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -717,6 +717,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 .bar.run i{background:linear-gradient(90deg,#6366f1,#ec4899,#6366f1);background-size:200% 100%;animation:sh 1.4s linear infinite}
 @keyframes sh{to{background-position:-200% 0}}
 .cap{display:flex;justify-content:space-between;font-size:11px;color:#6b7280;min-height:16px}
+.guide{font-size:12px;line-height:1.75;color:#1f2937}.guide h4{margin:14px 0 6px;font-size:13px;color:#4338ca;border-bottom:1px solid #e5e7eb;padding-bottom:4px}.guide .g{margin:0 0 7px;padding:7px 10px;background:#f9fafb;border-radius:8px}.guide .g b{display:block;direction:ltr;text-align:right;color:#111827}.guide .g.ex b{font-family:ui-monospace,Menlo,monospace}
 .log{background:#0f172a;color:#cbd5e1;border-radius:12px;padding:12px 14px;max-height:300px;min-height:130px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
 .log div{padding:2px 0;white-space:pre-wrap;animation:fade .25s}
 @keyframes fade{from{opacity:0;transform:translateX(-4px)}}
@@ -744,11 +745,11 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     <button class="ibtn" id="min" title="Minimize">–</button><button class="ibtn" id="x" title="Close">×</button>
   </div>
   <div class="body">
-    <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens a fresh copy of the newest sheet template in your Google Drive">Get latest template</a></span></div>
-      <div class="seg"><button class="sg on" id="m_link">Sheet link</button><button class="sg" id="m_paste">Paste data</button></div>
-      <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div>
-      <div id="p_paste" style="display:none"><div class="qcol"><div class="qh"><span>Paste the values from the sheet</span><span><a id="ptpl">template</a> · <a id="pclr">clear</a></span></div><textarea id="paste" spellcheck="false" placeholder="Session Name&#9;Revision on ...&#10;Session Type&#9;Final Revision&#10;..."></textarea></div>
-        <div class="hint" id="phint">Nothing pasted yet.</div></div></div>
+    <div class="seg"><button class="sg on" id="t_run">Run</button><button class="sg" id="t_guide">Guide</button></div>
+    <div id="v_guide" style="display:none"><div class="guide" id="gbody" dir="rtl">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="greload">reload</a></div></div>
+    <div id="v_run" style="display:flex;flex-direction:column;gap:18px">
+    <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens the template sheet - use File > Make a copy">Open template sheet</a></span></div>
+      <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div></div>
     <div class="sec"><div class="qh"><span class="lbl">Question CSV (optional)</span><span class="hint"><a id="csvclr">clear</a></span></div>
       <div class="row"><button class="b ghost" id="csvEN" title="Upload the English question CSV (id, role, section, status, after slide)">EN CSV…</button><button class="b ghost" id="csvAR" title="Upload the Arabic question CSV">AR CSV…</button></div>
       <div class="hint" id="csvhint">Read from the sheet. Upload a file to use it instead of the sheet's CSV cell.</div></div>
@@ -761,6 +762,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     <div class="sec"><div class="lbl">Progress</div><div class="steps" id="steps"></div>
       <div class="bar" id="bar"><i id="fill"></i></div><div class="cap"><span id="cap1"></span><span id="cap2"></span></div></div>
     <div class="sec"><div class="lbl">Log</div><div class="log" id="log"></div></div>
+    </div>
   </div>
 </div>`;
   document.body.appendChild(panel); window.__nsPanel = panel;
@@ -769,7 +771,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   const STAGES = [['session', 'Session'], ['sections', 'Sections'], ['slides', 'Old Slides'], ['questions', 'Questions'], ['compile', 'Compile']];
   R('#steps').innerHTML = STAGES.map(([k, t]) => '<div class="step" data-k="' + k + '">' + t + '</div>').join('');
   // ---------- selectable steps (default: all) + what must be ready for them ----------
-  const ALWAYS = ['The sheet data is loaded (Load / Paste) and the Dry run shows no ✗', 'The right metasession for this language (it is opened if it is not already open)', 'No other dialog is open in the tool (Import / Exam / Arrange)'];
+  const ALWAYS = ['The sheet data is loaded (Load) and the Dry run shows no ✗', 'The right metasession for this language (it is opened if it is not already open)', 'No other dialog is open in the tool (Import / Exam / Arrange)'];
   const STEPS = [
     ['sections', 'Sections', 'Add the new / exam / old sections and set their types', ['The new, Exam and Old section ids are filled in the sheet and exist in QMS', 'If anything is added the page reloads once and the run continues by itself']],
     ['slides', 'Old Slides', 'Move the slides from the old sessions', ['The Sections step is done (all sections are in the session with the right types)', 'The old metasessions are exported (they open in "Insert old Session")', 'The x&gt;y mapping lines are filled (the Dry run checks them)']],
@@ -828,47 +830,26 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); e.preventDefault(); };
   try { R('#url').value = localStorage.getItem('nsb:sheet') || ''; } catch (e) {}
-  // optional: the sheet data pasted by hand (labels + values, straight from the sheet) - used instead of the link
-  const pasteEl = R('#paste');
-  // The headers are built in: paste the VALUES only (one cell per line, straight from the sheet column) or labels + values.
-  const FIELDS = ['Session Name', 'Session Type', 'EN Metasession ID', 'AR Metasession ID', 'New En Sections', 'New Ar Sections', 'En Exam Section', 'Ar Exam Section', 'Old EN Metasession ID', 'Old AR Metasession ID', 'EN Old Sections ID', 'AR Old Sections ID', 'English x>y', 'Arabic x>y', 'Final CSV for En Question', 'Final CSV for Ar Question', 'Exam Duration', 'Google Slides Link'];
-  const SHEET_COLUMN = ['Session Name', 'Grade & Term', 'Session #', 'Session Type', 'EN Metasession ID', 'AR Metasession ID', 'New En Sections', 'New Ar Sections', 'En Exam Section', 'Ar Exam Section', 'Old EN Metasession ID', 'Old AR Metasession ID', 'Old Sessions #', 'EN Old Sections ID', 'AR Old Sections ID', 'English x>y', 'Arabic x>y', 'Final CSV for En Question', 'Final CSV for Ar Question', 'Google Slides Link'];
-  const HINTS = ['Revision on ...', 'Regular Session / Regular Revision / Final Revision / Solving Questions on Regular|Final Revision', '12-digit id', '12-digit id', 'section ids, one per line', 'section ids, one per line', '12-digit id', '12-digit id', 'old EN metasession ids, one per line', 'old AR metasession ids, one per line', 'old EN section ids, one per line', 'old AR section ids, one per line', '1(I{*})>1  (one mapping per line)', '1(I{*})>1  (one mapping per line)', 'question<TAB>role<TAB>section<TAB>after slide  (one per line, or empty)', 'same for Arabic (or empty)', '(optional) minutes'];
-  const pastedRows = () => {
-    const t = pasteEl.value; if (!t.trim()) return null;
-    const rows = parseTSV(t.replace(/^\s*\n/, ''));
-    while (rows.length && rows[rows.length - 1].every(c => !String(c).trim())) rows.pop();
-    const labelled = rows.filter(r => r.length >= 2).length > rows.length / 2;
-    if (labelled) return rows;
-    const cells = rows.map(r => r.join('\t'));
-    const names = cells.length >= 18 ? SHEET_COLUMN : cells.length >= 15 ? FIELDS : null;
-    if (!names || cells.length > names.length) throw new Error('got ' + cells.length + ' value cell(s) - expected 15-' + FIELDS.length + ' (important values only, see "template") or ' + SHEET_COLUMN.length + ' (the whole sheet column)');
-    return names.map((n, i) => [n, cells[i] || '']);
-  };
-  const pasteInfo = () => {
-    const h = R('#phint'); if (!pasteEl.value.trim()) { h.textContent = 'Nothing pasted yet. Values only are enough (the labels are built in). Press “template” to see the order.'; return; }
-    try {
-      const rows = pastedRows(), p = ['EN', 'AR'].map(L => { const c = buildConfig(rows, L); return L + ' ' + (c.metasession || '?') + ' · ' + (c.questions.rows.length || 0) + ' question(s)' + (c.errors.length ? ' · ✗ ' + c.errors.length + ' problem(s)' : ' ✓'); });
-      h.textContent = p.join('   |   ');
-    } catch (e) { h.textContent = '⚠ ' + e.message; }
-  };
-  try { pasteEl.value = localStorage.getItem('nsb:paste') || ''; pasteInfo(); } catch (e) {}
-  const pasteSave = () => { try { localStorage.setItem('nsb:paste', pasteEl.value); } catch (e) {} window.__nsRows = null; pasteInfo(); };
-  pasteEl.addEventListener('input', pasteSave); pasteEl.addEventListener('blur', pasteSave);
-  R('#pclr').onclick = () => { pasteEl.value = ''; pasteSave(); };
-  R('#ptpl').onclick = () => { pasteEl.value = FIELDS.map((f, i) => f + '\t' + (/[\n\t]/.test(HINTS[i]) ? '"' + HINTS[i] + '"' : HINTS[i])).join('\n') + '\n'; pasteSave(); log('template filled in - replace each value with the real one (labels are optional: you can paste values only, in this order)'); };
-  let MODE = 'link'; try { MODE = localStorage.getItem('nsb:mode') || 'link'; } catch (e) {}
-  const setMode = m => { MODE = m; try { localStorage.setItem('nsb:mode', m); } catch (e) {} window.__nsRows = null;
-    R('#m_link').classList.toggle('on', m === 'link'); R('#m_paste').classList.toggle('on', m === 'paste');
-    R('#p_link').style.display = m === 'link' ? '' : 'none'; R('#p_paste').style.display = m === 'paste' ? '' : 'none';
-    R('#load').disabled = false; };
-  R('#m_link').onclick = () => setMode('link'); R('#m_paste').onclick = () => setMode('paste'); setMode(MODE);
+
+  // ---------- Guide tab (read live from the "How it works" tab of the template sheet) ----------
+  const GUIDE_GID = 2026122201; let guideDone = false;
+  const esc = t => String(t == null ? '' : t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const showTab = g => { R('#t_run').classList.toggle('on', !g); R('#t_guide').classList.toggle('on', g); R('#v_run').style.display = g ? 'none' : 'flex'; R('#v_guide').style.display = g ? '' : 'none'; if (g && !guideDone) loadGuide(); };
+  const guideHtml = rows => rows.filter(r => r.some(c => String(c || '').trim())).map((r, i) => { const a = String(r[0] || '').trim(), b = String(r[1] || '').trim(); if (i === 0) return '<h4 style="margin-top:0">' + esc(a) + '</h4>' + (b ? '<div class="g">' + esc(b) + '</div>' : ''); if (a && !b) return '<h4>' + esc(a) + '</h4>'; return '<div class="g' + (/[>]/.test(a) && a.length < 24 ? ' ex' : '') + '"><b>' + esc(a) + '</b>' + esc(b) + '</div>'; }).join('');
+  async function loadGuide() {
+    const box = R('#gbody'); const key = 'nsb:guide';
+    try { box.textContent = 'Loading…'; const rows = await loadSheet('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit?gid=' + GUIDE_GID, false); const h = guideHtml(rows); box.innerHTML = h; guideDone = true; try { localStorage.setItem(key, h); } catch (e) {} }
+    catch (e) { let c = null; try { c = localStorage.getItem(key); } catch (e2) {} box.innerHTML = c || ('<div class="g">Could not load the guide (' + esc(e.message) + '). Use "Open the guide in Google Sheets" below.</div>'); }
+  }
+  R('#t_run').onclick = () => showTab(false); R('#t_guide').onclick = () => showTab(true);
+  R('#gopen').onclick = () => { const u = 'https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit?gid=' + GUIDE_GID; try { GM_openInTab(u, { active: true }); } catch (e) { window.open(u, '_blank'); } };
+  R('#greload').onclick = () => { guideDone = false; loadGuide(); };
 
   // ---------- sheet ----------
-  function loadSheet(url) {
+  function loadSheet(url, keep) {
     const m = String(url).match(/\/d\/([\w-]+)/); if (!m) throw new Error('not a Google Sheets link');
     const gid = (String(url).match(/gid=(\d+)/) || [])[1] || '0';
-    try { localStorage.setItem('nsb:sheet', url); } catch (e) {}
+    if (keep !== false) { try { localStorage.setItem('nsb:sheet', url); } catch (e) {} }
     return new Promise((resolve, reject) => {
       const cb = '__nsgv' + Date.now(); const s = document.createElement('script');
       const done = () => { delete W[cb]; s.remove(); clearTimeout(t); };
@@ -1731,8 +1712,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     if (Array.isArray(src)) return src;
     if (typeof src === 'string' && src.includes('\t')) return orient(parseTSV(src));
     if (window.__nsRows) return orient(window.__nsRows);
-    if (MODE === 'paste') { const pr = pastedRows(); if (!pr) throw new Error('the paste box is empty - paste the sheet data first'); log('using the pasted data (' + pr.length + ' rows)'); return orient(pr); }
-    const url = R('#url').value.trim(); if (!url) throw new Error('put the Google Sheet link first (or paste data)');
+    const url = R('#url').value.trim(); if (!url) throw new Error('put the Google Sheet link first');
     window.__nsRows = await loadSheet(url); log('sheet loaded: ' + window.__nsRows.length + ' rows'); return orient(window.__nsRows);
   }
   // question CSV files uploaded in the panel replace the sheet's "Final CSV" cell for that language
@@ -1754,13 +1734,13 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   };
   const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
   R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
-  R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/copy', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/copy', '_blank'); } };
+  R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', '_blank'); } };
   R('#csvEN').onclick = () => pickCsv('EN'); R('#csvAR').onclick = () => pickCsv('AR'); R('#csvclr').onclick = () => { CSV_UP.EN = CSV_UP.AR = null; csvHint(); };
   R('#dry').onclick = () => go('BOTH', { dry: true });
   R('#en').onclick = () => go('EN'); R('#ar').onclick = () => go('AR'); R('#both').onclick = () => go('BOTH');
   R('#cont').onclick = () => { if (!S.cont || S.running) return; const c = S.cont; log('↻ Continue: reading the sheet again and retrying from the step that failed (' + c.langs.join(' + ') + ')'); window.__nsRows = null; window.__nsRun(null, c.langs, c.opts); };
   R('#stop').onclick = () => { S.aborted = true; ui.status('stopped', 'Stopping…'); };
-  log('ready (v' + NSB_VERSION + '). Choose Sheet link or Paste data, then Dry run / EN / AR.');
+  log('ready (v' + NSB_VERSION + '). Paste the Sheet link, then Dry run / EN / AR. The Guide tab explains everything.');
   // continue automatically after the site refresh that follows the sections step (Tampermonkey re-loads this script)
   try {
     const r = JSON.parse(localStorage.getItem('nsb:resume') || 'null'); localStorage.removeItem('nsb:resume');
