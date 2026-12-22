@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.16
+// NSB-CORE-VERSION 6.17
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,8 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.16';
+const NSB_VERSION = '6.17';
+const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -752,9 +753,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   </div>
   <div class="body">
     <div class="seg"><button class="sg on" id="t_run">Run</button><button class="sg" id="t_guide">Guide</button></div>
-    <div id="v_guide" style="display:none"><div class="guide" id="gbody">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="greload">reload</a></div></div>
+    <div id="v_guide" style="display:none"><div class="guide" id="gbody">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="gdeck2">Open the slides template</a> · <a id="greload">reload</a></div></div>
     <div id="v_run" style="display:flex;flex-direction:column;gap:10px">
-    <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens the template sheet - use File > Make a copy">Open template sheet</a></span></div>
+    <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens the template sheet - use File > Make a copy">Sheet template</a> · <a id="gdeckt" title="Opens the Google Slides template - use File > Make a copy. Every slide case is explained in its speaker notes">Slides template</a></span></div>
       <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div></div>
     <div class="sec"><div class="qh"><span class="lbl">Question CSV (optional)</span><span class="hint"><a id="csvclr">clear</a></span></div>
       <div class="row"><button class="b ghost" id="csvEN" title="Upload the English question CSV (id, role, section, status, after slide)">EN CSV…</button><button class="b ghost" id="csvAR" title="Upload the Arabic question CSV">AR CSV…</button></div>
@@ -850,6 +851,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
   R('#t_run').onclick = () => showTab(false); R('#t_guide').onclick = () => showTab(true);
   R('#gopen').onclick = () => { const u = 'https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit?gid=' + GUIDE_GID; try { GM_openInTab(u, { active: true }); } catch (e) { window.open(u, '_blank'); } };
+  R('#gdeck2').onclick = () => R('#gdeckt').click();
   R('#greload').onclick = () => { guideDone = false; loadGuide(); };
 
   // ---------- sheet ----------
@@ -1745,6 +1747,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   };
   const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
   R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
+  R('#gdeckt').onclick = () => { const u = 'https://docs.google.com/presentation/d/' + DECK_TEMPLATE_ID + '/edit'; try { GM_openInTab(u, { active: true }); } catch (e) { window.open(u, '_blank'); } };
   R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', '_blank'); } };
   R('#csvEN').onclick = () => pickCsv('EN'); R('#csvAR').onclick = () => pickCsv('AR'); R('#csvclr').onclick = () => { CSV_UP.EN = CSV_UP.AR = null; csvHint(); };
   R('#dry').onclick = () => go('BOTH', { dry: true });
