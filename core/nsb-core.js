@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.15
+// NSB-CORE-VERSION 6.16
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.15';
+const NSB_VERSION = '6.16';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -674,7 +674,7 @@ else (function () {
   const root = panel.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
 *{box-sizing:border-box}
-.card{width:600px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;background:#fff;color:#1f2937;font:13px/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;border-radius:16px;box-shadow:0 18px 50px rgba(30,41,90,.28),0 0 0 1px rgba(99,102,241,.12);overflow:hidden;animation:in .35s cubic-bezier(.2,.9,.3,1.2)}
+.card{width:600px;max-width:calc(100vw - 32px);max-height:94vh;display:flex;flex-direction:column;background:#fff;color:#1f2937;font:13px/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;border-radius:16px;box-shadow:0 18px 50px rgba(30,41,90,.28),0 0 0 1px rgba(99,102,241,.12);overflow:hidden;animation:in .35s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes in{from{opacity:0;transform:translateY(-12px) scale(.97)}to{opacity:1;transform:none}}
 .head{display:flex;align-items:center;gap:10px;padding:14px 16px;background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff;cursor:move;user-select:none}
 .logo{width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:16px}
@@ -686,7 +686,7 @@ else (function () {
 @keyframes spin{to{transform:rotate(360deg)}}
 .ibtn{border:0;background:rgba(255,255,255,.18);color:#fff;width:28px;height:28px;border-radius:9px;cursor:pointer;font-size:15px;line-height:1;transition:background .15s}
 .ibtn:hover{background:rgba(255,255,255,.34)}
-.body{padding:12px 14px 12px;display:flex;flex-direction:column;gap:10px;overflow:visible}
+.body{padding:12px 14px 12px;display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:0}
 .card.min .body{display:none}
 .sec{display:flex;flex-direction:column;gap:6px}
 .lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:#6b7280}
