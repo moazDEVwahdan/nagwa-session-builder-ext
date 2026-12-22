@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.17
+// NSB-CORE-VERSION 6.18
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.17';
+const NSB_VERSION = '6.18';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -703,8 +703,8 @@ button.b:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 14px r
 button.b:active:not(:disabled){transform:scale(.97)}
 button.b:disabled{opacity:.4;cursor:not-allowed}
 .ghost{background:#eef2ff;color:#4338ca}.dry{background:#f3f4f6;color:#374151}.en{background:#2563eb;color:#fff}.ar{background:#059669;color:#fff}
-.both{background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff}.stop{background:#fee2e2;color:#b91c1c;grid-column:span 2}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.both{background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff}.stop{background:#fee2e2;color:#b91c1c;grid-column:span 2}.grid .stop,.grid #cont{grid-column:span 2}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .steps{display:flex;margin-bottom:4px}
 .step{flex:1;text-align:center;font-size:11px;color:#9ca3af;position:relative;padding-top:24px;transition:color .3s}
 .step:before{content:'';position:absolute;top:2px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#e5e7eb;z-index:1;transition:background .3s}
