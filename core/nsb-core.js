@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.9
+// NSB-CORE-VERSION 6.10
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.9';
+const NSB_VERSION = '6.10';
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
   const norm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -756,7 +756,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       <div class="chks" id="chks"></div><div class="need" id="need"></div></div>
     <div class="sec"><div class="lbl">Run</div><div class="grid">
       <button class="b dry" id="dry">Dry run</button><button class="b en" id="en">EN</button><button class="b ar" id="ar">AR</button>
-      <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button></div></div>
+      <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button>
+      <button class="b both" id="cont" disabled title="After an error: fix the problem, then press this to retry the step that failed (finished work is skipped)">↻ Continue</button></div></div>
     <div class="sec"><div class="lbl">Progress</div><div class="steps" id="steps"></div>
       <div class="bar" id="bar"><i id="fill"></i></div><div class="cap"><span id="cap1"></span><span id="cap2"></span></div></div>
     <div class="sec"><div class="lbl">Log</div><div class="log" id="log"></div></div>
@@ -802,7 +803,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   renderNeed();
   const ui = {
     status(kind, text) { R('#pill').className = 'pill ' + kind; R('#ptxt').textContent = text; },
-    busy(b) { ['load', 'dry', 'en', 'ar', 'both'].forEach(id => R('#' + id).disabled = b); root.querySelectorAll('.chk input').forEach(i => i.disabled = b); R('#stop').disabled = !b; R('#bar').classList.toggle('run', b); },
+    busy(b) { ['load', 'dry', 'en', 'ar', 'both'].forEach(id => R('#' + id).disabled = b); root.querySelectorAll('.chk input').forEach(i => i.disabled = b); R('#stop').disabled = !b; if (b) R('#cont').disabled = true; R('#bar').classList.toggle('run', b); },
     stage(k) { let hit = false; root.querySelectorAll('.step').forEach(el => { const on = el.dataset.k === k; el.classList.toggle('on', on); el.classList.toggle('done', k === 'done' || (!hit && !on && !!k)); if (on) hit = true; }); },
     progress(d, t, label) { R('#fill').style.width = (t ? Math.round(d / t * 100) : 0) + '%'; R('#cap1').textContent = t ? (label || '') : ''; R('#cap2').textContent = t ? d + ' / ' + t : ''; }
   };
@@ -1746,9 +1747,10 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const langs = Array.isArray(lang) ? lang : (lang === 'BOTH' ? ['EN', 'AR'] : [lang]);
     ui.busy(true); ui.stage(null); ui.progress(0, 0); ui.status('running', opts.dry ? 'Dry run' : 'Running ' + langs.join(' + '));
     let kind = 'done', label = opts.dry ? 'Dry run done' : 'Done';
-    try { const rows = await getRows(src); for (let i = 0; i < langs.length; i++) await runLang(rows, langs[i], Object.assign({}, opts, { langsLeft: langs.slice(i), resume: opts.resume && i === 0 })); if (!opts.dry) ui.stage('done'); }
-    catch (e) { if (e.message === 'STOPPED') { log('■ stopped'); kind = 'stopped'; label = 'Stopped'; } else { log('ERROR ' + e.message); kind = 'error'; label = 'Error'; } }
-    finally { S.running = false; ui.busy(false); ui.status(kind, label); }
+    S.cont = null; let li = 0;
+    try { const rows = await getRows(src); for (li = 0; li < langs.length; li++) { const i = li; await runLang(rows, langs[i], Object.assign({}, opts, { langsLeft: langs.slice(i), resume: opts.resume && i === 0 })); } if (!opts.dry) ui.stage('done'); }
+    catch (e) { if (e.message === 'STOPPED') { log('■ stopped'); kind = 'stopped'; label = 'Stopped'; } else { log('ERROR ' + e.message); kind = 'error'; label = 'Error'; } if (kind !== 'done') S.cont = { langs: langs.slice(li), opts: Object.assign({}, opts, { resume: false }) }; }
+    finally { S.running = false; ui.busy(false); ui.status(kind, label); if (S.cont) R('#cont').disabled = false; }
   };
   const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
   R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
@@ -1756,6 +1758,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   R('#csvEN').onclick = () => pickCsv('EN'); R('#csvAR').onclick = () => pickCsv('AR'); R('#csvclr').onclick = () => { CSV_UP.EN = CSV_UP.AR = null; csvHint(); };
   R('#dry').onclick = () => go('BOTH', { dry: true });
   R('#en').onclick = () => go('EN'); R('#ar').onclick = () => go('AR'); R('#both').onclick = () => go('BOTH');
+  R('#cont').onclick = () => { if (!S.cont || S.running) return; const c = S.cont; log('↻ Continue: reading the sheet again and retrying from the step that failed (' + c.langs.join(' + ') + ')'); window.__nsRows = null; window.__nsRun(null, c.langs, c.opts); };
   R('#stop').onclick = () => { S.aborted = true; ui.status('stopped', 'Stopping…'); };
   log('ready (v' + NSB_VERSION + '). Choose Sheet link or Paste data, then Dry run / EN / AR.');
   // continue automatically after the site refresh that follows the sections step (Tampermonkey re-loads this script)
