@@ -13,5 +13,5 @@ when Chrome starts, every 5 minutes, whenever you open a tool tab and every time
 
 ## Update the code (what you do after changing it)
 Edit `core/nsb-core.js`, raise `// NSB-CORE-VERSION x.y` on its first line, then `git commit` + `git push`.
-Colleagues get it within 5 minutes (or press the refresh button) and then reload the tool tab.
+Colleagues are told within 5 minutes (Chrome notification + NEW badge + a banner in the side panel). They press **تحديث الآن** (or **بعدين**), then reload the tool tab. A checkbox in the side panel turns on automatic updates.
 Changes to the extension files themselves (`background.js`, ...) need `git pull` and the reload button on `chrome://extensions`.
