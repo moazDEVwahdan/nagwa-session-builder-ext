@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.18
+// NSB-CORE-VERSION 6.19
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -145,7 +145,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.18';
+const NSB_VERSION = '6.19';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -171,7 +171,7 @@ var NS_PURE = (() => {
 
   function parseSpecLine(line) {
     const m = line.match(/^\s*(\d+)\s*\(?(.*?)\)?\s*>\s*(\d+|R)\s*$/i); if (!m) return null; // "1(I{*})>1", "1R{*}>1"; destination R = the Recap part of the new session: "1>R" / "OLD_MTID>R" = all recap slides of that old session
-    const toRecap = /^R$/i.test(m[3]), out = { x: m[1].length >= 12 ? m[1] : +m[1], y: toRecap ? 'R' : +m[3], toRecap, I: [], R: [], Istar: false, Rstar: false };
+    const toRecap = /^R$/i.test(m[3]), out = { x: m[1].length >= 12 ? m[1] : +m[1], y: toRecap ? 'R' : +m[3], toRecap, I: [], R: [], S: [], Istar: false, Rstar: false };
     const re = /([IR])\s*([{\[])\s*([\d\s,*]*)\s*[}\]]/gi; let k;
     while ((k = re.exec(m[2]))) {
       const kind = k[1].toUpperCase();
@@ -180,8 +180,15 @@ var NS_PURE = (() => {
       if (k[2] === '[') { for (let n = nums[0]; n <= (nums[1] ?? nums[0]); n++) out[kind].push(n); }
       else out[kind].push(...nums);
     }
+    // section-scoped picks: "S2{1,3}" / "S2[1,4]" / "S2{*}" = slides numbered INSIDE section 2 of the old session (no I/R letter needed)
+    const reS = /S\s*(\d+)\s*([{\[])\s*([\d\s,*]*)\s*[}\]]/gi; let q;
+    while ((q = reS.exec(m[2]))) {
+      const sec = +q[1], star = q[3].includes('*'), nums = star ? [] : q[3].split(/[\s,]+/).filter(Boolean).map(Number), list = [];
+      if (q[2] === '[') { for (let n = nums[0]; n <= (nums[1] ?? nums[0]); n++) list.push(n); } else list.push(...nums);
+      out.S.push({ sec, star, nums: [...new Set(list)].sort((a, b) => a - b) });
+    }
     out.I = [...new Set(out.I)].sort((a, b) => a - b); out.R = [...new Set(out.R)].sort((a, b) => a - b);
-    if (toRecap && !out.Istar && !out.Rstar && !out.I.length && !out.R.length) out.Rstar = true; // nothing chosen -> every recap slide
+    if (toRecap && !out.Istar && !out.Rstar && !out.I.length && !out.R.length && !out.S.length) out.Rstar = true; // nothing chosen -> every recap slide
     return out;
   }
 
@@ -233,7 +240,8 @@ var NS_PURE = (() => {
     for (const line of lines) {
       const s = parseSpecLine(line);
       if (!s) { cfg.errors.push('cannot read mapping line: ' + line); continue; }
-      if (!s.Istar && !s.Rstar && !s.I.length && !s.R.length) { cfg.errors.push('mapping line selects nothing: ' + line); continue; }
+      if (!s.Istar && !s.Rstar && !s.I.length && !s.R.length && !s.S.length) { cfg.errors.push('mapping line selects nothing: ' + line); continue; }
+      if (s.S.some(g => g.sec < 1 || (!g.star && (!g.nums.length || g.nums.some(n => n < 1))))) { cfg.errors.push('line "' + line + '": section numbers and slide numbers inside S{..} start from 1'); continue; }
       const byId = typeof s.x === 'string', old = byId ? s.x : cfg.oldMeta[s.x - 1], section = s.toRecap ? '__recap__' : cfg.sections[s.y - 1];
       if (byId && !cfg.oldMeta.includes(old)) cfg.oldMeta.push(old);
       if (!old) { cfg.errors.push('line "' + line + '": there is no old metasession #' + s.x + ' (list has ' + cfg.oldMeta.length + ')'); continue; }
@@ -294,7 +302,7 @@ var NS_PURE = (() => {
     });
     return out;
   }
-  const fmtSpec = m => 'I' + (m.Istar ? '{*}' : '{' + m.I.join(',') + '}') + (m.Rstar || m.R.length ? ' R' + (m.Rstar ? '{*}' : '{' + m.R.join(',') + '}') : '');
+  const fmtSpec = m => ((m.Istar || m.I.length || !(m.S || []).length) ? 'I' + (m.Istar ? '{*}' : '{' + m.I.join(',') + '}') : '') + (m.Rstar || m.R.length ? ' R' + (m.Rstar ? '{*}' : '{' + m.R.join(',') + '}') : '') + (m.S || []).map(g => ' S' + g.sec + (g.star ? '{*}' : '{' + g.nums.join(',') + '}')).join('');
   /** a sheet laid out sideways (row 1 = field names, one session per row) -> the vertical [label, value] rows buildConfig reads. null when the sheet is the vertical layout. rowNo = sheet row of the session (default: the first row with data) */
   const H_LABELS = ['session name', 'session type', 'en metasession id', 'ar metasession id', 'new en sections', 'new ar sections', 'en exam section', 'ar exam section', 'old en metasession', 'old ar metasession', 'en old sections', 'ar old sections', 'english', 'arabic', 'final csv', 'google slides'];
   function horizontalToVertical(rows, rowNo) {
@@ -1007,9 +1015,17 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const picks = [], missing = [];
     const iNums = spec.Istar ? iCards.map((_, i) => i + 1) : spec.I;
     const rNums = spec.Rstar ? rCards.map((_, i) => i + 1) : spec.R;
+    const secTotals = {}; // section-scoped picks: slide numbers count INSIDE that old-session section only
+    for (const g of (spec.S || [])) {
+      const grp = lesson[g.sec - 1];
+      if (!grp) { missing.push('S' + g.sec + ' (no such section)'); continue; }
+      const cs = $$('.insert-session-slide-card', grp).filter(c => /^Instructional/.test(txt(c))); secTotals[g.sec] = cs.length;
+      for (const n of (g.star ? cs.map((_, i) => i + 1) : g.nums)) cs[n - 1] ? picks.push({ k: 'S' + g.sec + '.' + n, c: cs[n - 1], id: cardId(cs[n - 1]) }) : missing.push('S' + g.sec + '{' + n + '} (section ' + g.sec + ' has only ' + cs.length + ' slide(s))');
+    }
     for (const n of iNums) iCards[n - 1] ? picks.push({ k: 'I' + n, c: iCards[n - 1], id: cardId(iCards[n - 1]) }) : missing.push('I' + n);
     for (const n of rNums) rCards[n - 1] ? picks.push({ k: 'R' + n, c: rCards[n - 1], id: cardId(rCards[n - 1]) }) : missing.push('R' + n);
-    return { picks, missing, iTotal: iCards.length, rTotal: rCards.length };
+    const seen = new Set(); for (let i = picks.length - 1; i >= 0; i--) { if (picks[i].id && seen.has(picks[i].id)) picks.splice(i, 1); else seen.add(picks[i].id); }
+    return { picks, missing, iTotal: iCards.length, rTotal: rCards.length, secTotals, secNames: lesson.map(g => txt(g).slice(0, 40)) };
   }
   async function addSlides(spec, destId, pos) {
     await waitFor(() => groups().length, 20000, 'source groups');
