@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.22
+// NSB-CORE-VERSION 6.23
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.22';
+const NSB_VERSION = '6.23';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -302,11 +302,13 @@ var NS_PURE = (() => {
   }
   const ROLES = { 'example': 'example', 'interactive example': 'interactive_example', 'interactive_example': 'interactive_example', 'practice': 'practice', 'exam': 'exam' };
   /** CSV text -> { rows:[{id,role,section,after}], problems:[] }. Columns: question id, role, section id, (after slide "Item n" - not imported, only used for arranging) */
+  const SEC_AFTER = /^\s*(?:after\s*slide\s*)?s\s*(\d+|r)\s*[.\-:\/]\s*(\d+)\s*$/i; // "s2.3" = the 3rd slide INSIDE new section 2 (sR.2 = 2nd slide of the Recap part)
+  const afterOf = a => { const m = SEC_AFTER.exec(String(a || '')); return m ? 's' + m[1].toUpperCase() + '.' + m[2] : (String(a || '').match(/\d+/) || [''])[0]; };
   function parseQuestions(text) {
     const out = { rows: [], problems: [] };
     const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     lines.forEach((line, i) => {
-      const c = line.split(/\t|,|;|\s{2,}|(?<=\d)\s+(?=[a-z_]+\s)|(?<=[a-z])\s+(?=\d{12})|(?<=[a-z])\s+(?=[Nn](?:ew|EW)?[#_]?\d)|(?<=\b(?:qsa|clone|none))\s+(?=\d)|(?<=\d{12})\s+(?=\d)/).map(x => x.trim().replace(/^"|"$/g, '').trim());
+      const c = line.split(/\t|,|;|\s{2,}|(?<=\d)\s+(?=[a-z_]+\s)|(?<=[a-z])\s+(?=\d{12})|(?<=[a-z])\s+(?=[Nn](?:ew|EW)?[#_]?\d)|(?<=\b(?:qsa|clone|none))\s+(?=\d|[sS]\d)|(?<=\d{12})\s+(?=\d)/).map(x => x.trim().replace(/^"|"$/g, '').trim());
       if (i === 0 && !/\d/.test(c[0] || '')) return; // header row
       const [id, roleRaw, sec, c4, c5] = c; const n = out.rows.length + out.problems.length + 1;
       const role = ROLES[norm(roleRaw)];
@@ -314,12 +316,12 @@ var NS_PURE = (() => {
       if (!role) { out.problems.push('line ' + (i + 1) + ': unknown role "' + (roleRaw || '') + '"'); return; }
       // 4th column = status (none / qsa / clone), 5th = after slide. Old sheets (4th column = a slide number, no 5th) still work
       let status = '', after = c5;
-      if (c4 !== undefined && c5 === undefined && /\d/.test(c4) && !/[a-z]/i.test(c4)) after = c4;
+      if (c4 !== undefined && c5 === undefined && ((/\d/.test(c4) && !/[a-z]/i.test(c4)) || SEC_AFTER.test(c4))) after = c4;
       else if (c4 && !/^(none|empty|-|no)$/i.test(c4)) { if (/^(qsa|clone)$/i.test(c4)) status = c4.toLowerCase(); else { out.problems.push('line ' + (i + 1) + ': status must be empty / none / qsa / clone (got "' + c4 + '")'); return; } }
       const ph = /^N(?:EW)?[#_ ]?(\d{1,2})(?:[#_ ]?ID)?$/i.exec(sec || ''); // N1 / N1_ID / NEW#1 = "the Nth section of the sheet's New Sections list" (its real id is filled in after the sections exist)
-      if (ph) { out.rows.push({ id, role, section: 'NEW#' + ph[1], status, after: ((String(after || '').match(/\d+/) || [''])[0]) }); return; }
+      if (ph) { out.rows.push({ id, role, section: 'NEW#' + ph[1], status, after: afterOf(after) }); return; }
       if (!ID12.test(sec || '')) { out.problems.push('line ' + (i + 1) + ': section must be a 12-digit id (got "' + (sec || '') + '")'); return; }
-      out.rows.push({ id, role, section: sec, status, after: ((String(after || '').match(/\d+/) || [''])[0]) }); // "3", "Item 3", "after slide 3" all -> "3"
+      out.rows.push({ id, role, section: sec, status, after: afterOf(after) }); // "3", "Item 3", "after slide 3" all -> "3"
     });
     return out;
   }
@@ -1184,8 +1186,22 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     gap.dispatchEvent(ev('dragenter', gap)); gap.dispatchEvent(ev('dragover', gap)); await sleep(400);
     gap.dispatchEvent(ev('drop', gap)); src.dispatchEvent(ev('dragend', gap));
   }
-  async function arrangeQuestions(rowsQ) {
+  async function arrangeQuestions(rowsQ, cfg) {
     const want = rowsQ.filter(r => /\d/.test(r.after || '')); if (!want.length) { log('  arrange: no "after slide" values - skipped'); return 0; }
+    // "s2.3" (3rd slide inside new section 2) / "sR.2" (2nd slide of the Recap part) -> the plain slide number over the whole session; checked BEFORE anything is moved
+    if (want.some(r => /^s/i.test(r.after))) {
+      const sj = await getSessionJson(cfg.metasession), slides = (sj.items || []).filter(i => i.kind === 'slide'), bad = [], cache = {};
+      for (const r of want) {
+        const m = /^s(\d+|R)\.(\d+)$/i.exec(r.after); if (!m) continue;
+        const isR = /^r$/i.test(m[1]), sec = isR ? null : cfg.sections[+m[1] - 1], n = +m[2];
+        if (!isR && (!sec || /^NEW#/.test(sec))) { bad.push(r.id + ': "' + r.after + '" - there is no section #' + m[1] + ' (the sheet lists ' + cfg.sections.length + ')'); continue; }
+        const inSec = isR ? slides.filter(i => !i.sectionId) : slides.filter(i => String(i.sectionId) === String(sec));
+        if (n < 1 || n > inSec.length) { bad.push(r.id + ': "' + r.after + '" - ' + (isR ? 'the Recap part' : 'section ' + m[1] + ' (' + sec + ')') + ' has ' + inSec.length + ' slide(s), not ' + n); continue; }
+        const g = slides.indexOf(inSec[n - 1]) + 1; cache[r.after] = g; r.afterGlobal = g;
+      }
+      if (bad.length) { bad.forEach(b => log('  ✗ ' + b)); throw new Error('arrange: ' + bad.length + ' "after slide" value(s) point to a slide that is not in that section - nothing was moved'); }
+      Object.keys(cache).forEach(k => log('  after slide ' + k + ' → slide ' + cache[k] + ' of the session'));
+    }
     await openTab('Build Session'); await sleep(600);
     const btn = $('.session-outline-arrange') || $('[aria-label="Arrange slides"]'); if (!btn) throw new Error('Arrange button not found');
     btn.scrollIntoView({ block: 'center' }); await sleep(200); btn.click(); await waitFor(() => arrDlg(), 15000, 'Arrange dialog'); await sleep(1200);
@@ -1193,7 +1209,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const tiles = () => $$('.session-arrange-tile', arrDlg()), byLab = l => tiles().find(t => lab(t) === l), slidesNow = () => tiles().filter(t => !lab(t));
     const railTiles = t => $$('.session-arrange-tile', t.closest('.session-arrange-rail'));
     const all = tiles().map(lab).filter(Boolean), groups = {};
-    for (const r of want) { const n = +r.after.match(/\d+/)[0]; const parts = all.filter(l => l.slice(0, 12) === r.id); if (!parts.length) log('  ⚠ question ' + r.id + ' not found in Arrange'); (groups[n] = groups[n] || []).push(...parts); }
+    for (const r of want) { const n = r.afterGlobal || +r.after.match(/\d+/)[0]; const parts = all.filter(l => l.slice(0, 12) === r.id); if (!parts.length) log('  ⚠ question ' + r.id + ' not found in Arrange'); (groups[n] = groups[n] || []).push(...parts); }
     const groupOk = (n, labels) => { const a = slidesNow()[n - 1]; if (!a) return false; const rt = railTiles(a), i = rt.indexOf(a); return labels.every((l, k) => rt[i + 1 + k] && lab(rt[i + 1 + k]) === l); };
     let moved = 0;
     try {
@@ -1740,7 +1756,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       log('import ordered list');
       qAdded = await importQuestions(q.rows);
     } else if (has('import')) log('import ordered list: skipped (no valid question CSV)');
-    if (has('arrange')) { log('arrange'); if (qOk) await arrangeQuestions(q.rows); else log('  skipped (no valid question CSV)'); }
+    if (has('arrange')) { log('arrange'); if (qOk) await arrangeQuestions(q.rows, cfg); else log('  skipped (no valid question CSV)'); }
     if (has('qjobs')) { log('QSA / Clone'); if (qOk) await runQuestionJobs(q.rows); else log('  skipped (no valid question CSV)'); }
 
     // 5) compile every section that is not Temp (click only, no waiting)
