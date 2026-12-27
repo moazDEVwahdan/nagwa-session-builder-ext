@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.21
+// NSB-CORE-VERSION 6.22
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.21';
+const NSB_VERSION = '6.22';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -794,7 +794,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     <div class="sec"><div class="lbl">Run</div><div class="grid">
       <button class="b dry" id="dry">Dry run</button><button class="b en" id="en">EN</button><button class="b ar" id="ar">AR</button>
       <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button>
-      <button class="b both" id="cont" disabled title="After an error: fix the problem, then press this to retry the step that failed (finished work is skipped)">↻ Continue</button></div></div>
+      <button class="b both" id="cont" disabled title="After an error: fix the problem, then press this to retry the step that failed (finished work is skipped)">↻ Continue</button></div>
+      <label class="hint" style="display:block;margin-top:6px"><input type="checkbox" id="par" checked> Both = EN here + AR in a second window, at the same time</label></div>
     <div class="sec"><div class="lbl">Progress</div><div class="steps" id="steps"></div>
       <div class="bar" id="bar"><i id="fill"></i></div><div class="cap"><span id="cap1"></span><span id="cap2"></span></div></div>
     <div class="sec"><div class="lbl">Log</div><div class="log" id="log"></div></div>
@@ -1422,9 +1423,12 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       if (!subjectId || !term) throw new Error('could not find the subject / term of the session (subject ' + subjectId + ', term ' + term + ')');
       let enIds = null;
       if (lang === 'AR') { // the English section in the same position is the original
-        const enCfg = buildConfig(rows, 'EN'), enSaved = lsGet('nsb:newsec:' + enCfg.metasession + ':EN', null);
-        const enNew = enCfg.newIdx.map(k => enCfg.created.length === enCfg.newIdx.length ? enCfg.created[enCfg.newIdx.indexOf(k)] : (enSaved && enSaved.ids[enCfg.newIdx.indexOf(k)]));
-        enIds = enCfg.sections.map((x, k) => /^NEW#/.test(x) ? enNew[enCfg.newIdx.indexOf(k)] : x);
+        const enCfg = buildConfig(rows, 'EN'), readEn = () => { const enSaved = lsGet('nsb:newsec:' + enCfg.metasession + ':EN', null); const enNew = enCfg.newIdx.map(k => enCfg.created.length === enCfg.newIdx.length ? enCfg.created[enCfg.newIdx.indexOf(k)] : (enSaved && enSaved.ids[enCfg.newIdx.indexOf(k)])); return enCfg.sections.map((x, k) => /^NEW#/.test(x) ? enNew[enCfg.newIdx.indexOf(k)] : x); };
+        enIds = readEn();
+        for (let w = 0; S.parWait && cfg.newIdx.some(k => !enIds[k]) && w < 450; w++) { // running next to the EN tab: wait until it has created the English sections
+          if (w % 15 === 0) log('  waiting for the EN tab to create the English sections (the Arabic ones are linked to them)...');
+          await sleep(2000); if (S.aborted) throw new Error('STOPPED'); enIds = readEn();
+        }
         if (cfg.newIdx.some(k => !enIds[k])) throw new Error('the English section(s) in the same position do not exist yet - run EN first (or Both)');
       }
       for (let n = saved.ids.length; n < titles.length; n++) {
@@ -1589,7 +1593,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
 
   // ---------- main ----------
-  const saveResume = o => { try { localStorage.setItem('nsb:resume', JSON.stringify(Object.assign({ t: Date.now() }, o))); } catch (e) {} };
+  const saveResume = o => { try { sessionStorage.setItem('nsb:resume', JSON.stringify(Object.assign({ t: Date.now() }, o))); } catch (e) {} };
   async function runLang(rows, lang, opts = {}) {
     if (!opts.deck) { try { opts.deck = buildConfig(rows, lang).deck || ''; } catch (e) {} }
     const wantDeck = (opts.steps || STEPS.map(x => x[0])).includes('newslides') && !!deckLink(opts);
@@ -1780,12 +1784,59 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const langs = Array.isArray(lang) ? lang : (lang === 'BOTH' ? ['EN', 'AR'] : [lang]);
     ui.busy(true); ui.stage(null); ui.progress(0, 0); ui.status('running', opts.dry ? 'Dry run' : 'Running ' + langs.join(' + '));
     let kind = 'done', label = opts.dry ? 'Dry run done' : 'Done';
-    S.cont = null; let li = 0;
+    S.cont = null; let li = 0, errMsg = '';
     try { const rows = await getRows(src); for (li = 0; li < langs.length; li++) { const i = li; await runLang(rows, langs[i], Object.assign({}, opts, { langsLeft: langs.slice(i), resume: opts.resume && i === 0 })); } if (!opts.dry) ui.stage('done'); }
-    catch (e) { if (e.message === 'STOPPED') { log('■ stopped'); kind = 'stopped'; label = 'Stopped'; } else { log('ERROR ' + e.message); kind = 'error'; label = 'Error'; } if (kind !== 'done') S.cont = { langs: langs.slice(li), opts: Object.assign({}, opts, { resume: false }) }; }
-    finally { S.running = false; ui.busy(false); ui.status(kind, label); if (S.cont) R('#cont').disabled = false; }
+    catch (e) { if (e.message === 'STOPPED') { log('■ stopped'); kind = 'stopped'; label = 'Stopped'; } else { log('ERROR ' + e.message); kind = 'error'; label = 'Error'; errMsg = e.message; } if (kind !== 'done') S.cont = { langs: langs.slice(li), opts: Object.assign({}, opts, { resume: false }) }; }
+    finally { S.running = false; ui.busy(false); ui.status(kind, label); if (S.cont) R('#cont').disabled = false; if (opts.parSlave) PAR.send({ t: 'status', pid: opts.parSlave, lang: langs.join('+'), kind, label, err: errMsg }); }
   };
-  const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
+  // ---------- Both = EN in this tab + AR in a second window, in parallel ----------
+  // Tabs of the tool talk through a BroadcastChannel (same site). The tab that gets "Both" picks a free tool tab (or opens a new window),
+  // sends it the AR job (sheet rows + options), and runs EN itself. The AR run waits by itself for the English sections it needs (see createNewSections).
+  const MY = 't' + Math.random().toString(36).slice(2, 8);
+  const PAR = { ch: null, send(m) { try { this.ch.postMessage(Object.assign({ from: MY }, m)); } catch (e) {} }, waiters: [] };
+  try { PAR.ch = new BroadcastChannel('nsb-par'); } catch (e) {}
+  try { const v = localStorage.getItem('nsb:par'); if (v === '0') R('#par').checked = false; R('#par').onchange = () => { try { localStorage.setItem('nsb:par', R('#par').checked ? '1' : '0'); } catch (e) {} }; } catch (e) {}
+  const waitMsg = (test, ms) => new Promise(res => { const w = { test, res }; PAR.waiters.push(w); setTimeout(() => { const i = PAR.waiters.indexOf(w); if (i >= 0) { PAR.waiters.splice(i, 1); res(null); } }, ms); });
+  if (PAR.ch) PAR.ch.onmessage = async ev => {
+    const m = ev.data || {}; if (!m.t || m.from === MY) return;
+    for (const w of PAR.waiters.slice()) if (w.test(m)) { PAR.waiters.splice(PAR.waiters.indexOf(w), 1); w.res(m); }
+    if (m.t === 'ping' && !S.running && !S.parBusy) PAR.send({ t: 'pong', to: m.from });
+    else if (m.t === 'job' && m.to === MY) {
+      if (S.running) { PAR.send({ t: 'nack', to: m.from, pid: m.pid }); return; }
+      PAR.send({ t: 'ack', to: m.from, pid: m.pid }); S.parWait = true; S.parPid = m.pid;
+      log('↯ ' + m.lang + ' run started from the EN tab - this tab works on the ' + m.lang + ' session, in parallel');
+      window.__nsRows = null; window.__nsRun(m.rows, [m.lang], Object.assign({}, m.opts, { parSlave: m.pid }));
+    }
+    else if (m.t === 'stop' && m.pid === S.parPid) { S.aborted = true; ui.status('stopped', 'Stopping…'); log('■ stop requested from the EN tab'); }
+    else if (m.t === 'status' && m.pid === S.par) {
+      log((m.kind === 'done' ? '✓ ' : m.kind === 'error' ? '✗ ' : '■ ') + m.lang + ' tab: ' + m.label + (m.err ? ' - ' + m.err + ' (open that window and press ↻ Continue there)' : ''));
+    }
+  };
+  async function parRun(opts) {
+    if (!PAR.ch) { log('⚠ this browser has no BroadcastChannel - running EN then AR here'); return window.__nsRun(null, 'BOTH', opts); }
+    let rows; try { S.parBusy = true; ui.busy(true); ui.status('running', 'Loading sheet'); rows = await getRows(null); }
+    catch (e) { S.parBusy = false; ui.busy(false); log('ERROR ' + e.message); ui.status('error', 'Error'); return; }
+    const pid = 'p' + Date.now().toString(36); S.par = pid;
+    try {
+      log('parallel: looking for a free tool tab for AR...');
+      const pong = waitMsg(m => m.t === 'pong' && m.to === MY, 900); PAR.send({ t: 'ping' });
+      let peer = await pong;
+      if (!peer) {
+        log('  no free tab - opening a new window for AR (allow pop-ups for this site if the browser blocks it)');
+        const ready = waitMsg(m => m.t === 'ready', 90000);
+        try { window.open(location.origin + location.pathname + '#nsb-par=' + pid, '_blank', 'noopener,popup,width=1280,height=900'); } catch (e) {}
+        peer = await ready;
+      } else log('  using your other open tool tab for AR');
+      let ok = false;
+      if (peer) { const ack = waitMsg(m => m.to === MY && m.pid === pid && (m.t === 'ack' || m.t === 'nack'), 5000); PAR.send({ t: 'job', to: peer.from, pid, lang: 'AR', rows, opts }); const a = await ack; ok = !!a && a.t === 'ack'; }
+      S.parBusy = false; ui.busy(false);
+      if (!ok) { log('⚠ the second tab did not start (pop-up blocked or tab busy) - running EN then AR here, one after the other'); S.par = null; return window.__nsRun(rows, ['EN', 'AR'], opts); }
+      log('✓ AR is running in the other window. This tab runs EN now.');
+      await window.__nsRun(rows, ['EN'], opts);
+    } finally { S.parBusy = false; }
+  }
+  if (/[#&]nsb-par=/.test(location.hash)) { let n = 0; const iv = setInterval(() => { PAR.send({ t: 'ready' }); if (++n > 90 || S.running) clearInterval(iv); }, 1000); log('second window: waiting for the job from the EN tab...'); }
+  const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; if (lang === 'BOTH' && !opts.dry && R('#par').checked) return parRun(Object.assign({ steps: st }, opts)); window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
   R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
   R('#gdeckt').onclick = () => { const u = 'https://docs.google.com/presentation/d/' + DECK_TEMPLATE_ID + '/edit'; try { GM_openInTab(u, { active: true }); } catch (e) { window.open(u, '_blank'); } };
   R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', '_blank'); } };
@@ -1793,11 +1844,11 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   R('#dry').onclick = () => go('BOTH', { dry: true });
   R('#en').onclick = () => go('EN'); R('#ar').onclick = () => go('AR'); R('#both').onclick = () => go('BOTH');
   R('#cont').onclick = () => { if (!S.cont || S.running) return; const c = S.cont; log('↻ Continue: reading the sheet again and retrying from the step that failed (' + c.langs.join(' + ') + ')'); window.__nsRows = null; window.__nsRun(null, c.langs, c.opts); };
-  R('#stop').onclick = () => { S.aborted = true; ui.status('stopped', 'Stopping…'); };
+  R('#stop').onclick = () => { S.aborted = true; if (S.par) PAR.send({ t: 'stop', pid: S.par }); ui.status('stopped', 'Stopping…'); };
   log('ready (v' + NSB_VERSION + '). Paste the Sheet link, then Dry run / EN / AR. The Guide tab explains everything.');
   // continue automatically after the site refresh that follows the sections step (Tampermonkey re-loads this script)
   try {
-    const r = JSON.parse(localStorage.getItem('nsb:resume') || 'null'); localStorage.removeItem('nsb:resume');
+    const r = JSON.parse(sessionStorage.getItem('nsb:resume') || 'null'); sessionStorage.removeItem('nsb:resume');
     if (r && Date.now() - r.t < 10 * 60 * 1000) { log('↻ the site was refreshed - continuing the run'); setTimeout(() => window.__nsRun(r.rows, r.langs, { resume: true, steps: r.steps, deck: r.deck }), 2500); }
   } catch (e) {}
 })();
