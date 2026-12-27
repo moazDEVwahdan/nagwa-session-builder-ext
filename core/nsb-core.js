@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.19
+// NSB-CORE-VERSION 6.20
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -52,15 +52,24 @@ let NSB_BR = null;
       return j;
     };
     const pick = (j, ...keys) => { const flat = [j, j && j.data, j && j.section, j && j.data && j.data.section].filter(Boolean); for (const o of flat) for (const k of keys) if (o[k] != null) return o[k]; return null; };
+    const create = async p => {
+        const j = await api('POST', '/sections', { subject_id: p.subjectId, term_code: p.termCode, section_title: p.title, section_is_original: !!p.isOriginal, section_original_section_id: p.originalId || null, section_language_iso_code: p.lang });
+      const id = pick(j, 'section_id', 'sectionId', 'id'); if (!id) throw new Error('QMS answered but no section_id was found in: ' + JSON.stringify(j).slice(0, 200));
+      return { sectionId: String(id) };
+    };
     const run = async job => {
       if (job.type === 'getSection') {
         const j = await api('GET', '/sections/' + encodeURIComponent(job.sectionId));
         return { subjectId: pick(j, 'subject_id', 'subjectId'), termCode: pick(j, 'term_code', 'termCode'), lang: pick(j, 'section_language_iso_code', 'language_iso_code'), title: pick(j, 'section_title', 'title', 'name') };
       }
       if (job.type === 'createSection') {
-        const p = job.payload, j = await api('POST', '/sections', { subject_id: p.subjectId, term_code: p.termCode, section_title: p.title, section_is_original: !!p.isOriginal, section_original_section_id: p.originalId || null, section_language_iso_code: p.lang });
-        const id = pick(j, 'section_id', 'sectionId', 'id'); if (!id) throw new Error('QMS answered but no section_id was found in: ' + JSON.stringify(j).slice(0, 200));
-        return { sectionId: String(id) };
+        // idempotent: the same section (subject + term + lang + title) asked again within 30 min gets the id made before - a retry after a timeout, a double click or a cleared page never creates a second one
+        const p = job.payload, sig = [p.subjectId, p.termCode, p.lang, p.title].join('|'), cache = GM_getValue('nsb:made', {}) || {}, now = Date.now();
+        for (const k of Object.keys(cache)) if (now - cache[k].t > 1800000) delete cache[k];
+        if (cache[sig]) return { sectionId: cache[sig].id, reused: true, ageMin: Math.round((now - cache[sig].t) / 60000) };
+        if (W.__nsbCreating && W.__nsbCreating[sig]) return await W.__nsbCreating[sig]; // same request already in flight
+        W.__nsbCreating = W.__nsbCreating || {};
+        return await (W.__nsbCreating[sig] = (async () => { try { const out = await create(p); const c2 = GM_getValue('nsb:made', {}) || {}; c2[sig] = { id: out.sectionId, t: Date.now() }; GM_setValue('nsb:made', c2); return out; } finally { delete W.__nsbCreating[sig]; } })());
       }
       throw new Error('unknown job ' + job.type);
     };
@@ -145,7 +154,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.19';
+const NSB_VERSION = '6.20';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -1393,6 +1402,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       } else throw new Error('"New ' + L + ' Section ids {created by script}" has ids this tool did not create for these names (the tool made ' + (saved.ids.length || 0) + ', the row has ' + cfg.created.length + ') - clear that row, or put the ids in "New ' + L + ' Sections" if the sections already exist');
     }
     if (saved.ids.length < titles.length) {
+      if (W.__nsbMaking) throw new Error('sections are already being created by another run on this page - wait for it'); W.__nsbMaking = true;
+      try {
       await qmsReadyOrThrow();
       const s0 = await getSessionJson(cfg.metasession); let subjectId = s0.meta.adminSubjectId, term = s0.meta.term ? 't' + s0.meta.term : null;
       if ((!subjectId || !term) && cfg.temp) { const ref = await bridge('qms', { job: { type: 'getSection', sectionId: cfg.temp }, ms: 40000 }, 45000); subjectId = subjectId || ref.subjectId; term = term || ref.termCode; }
@@ -1408,8 +1419,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
         const k = cfg.newIdx[n], orig = enIds ? enIds[k] : null;
         log('  creating section ' + (k + 1) + ' in QMS: "' + titles[n] + '"' + (orig ? ' (translation of ' + orig + ')' : ''));
         const r = await bridge('qms', { job: { type: 'createSection', payload: { subjectId, termCode: term, title: titles[n], lang, isOriginal: !orig, originalId: orig } }, ms: 60000 }, 65000);
-        saved.ids.push(r.sectionId); lsSet(key, saved); log('  ✓ ' + titles[n] + ' → ' + r.sectionId);
+        saved.ids.push(r.sectionId); lsSet(key, saved); log('  ✓ ' + titles[n] + ' → ' + r.sectionId + (r.reused ? '  (already created ' + r.ageMin + ' min ago - reused, NOT created again)' : ''));
       }
+      } finally { W.__nsbMaking = false; }
     } else log('  ✓ the sections created in an earlier run are used: ' + saved.ids.join(', '));
     cfg.sections = cfg.sections.map(x => { const m = /^NEW#(\d+)$/.exec(x); return m ? saved.ids[cfg.newIdx.indexOf(+m[1] - 1)] : x; });
     cfg.recap.forEach(r => { const m = /^NEW#(\d+)$/.exec(r.section); if (m) r.section = saved.ids[cfg.newIdx.indexOf(+m[1] - 1)]; });
