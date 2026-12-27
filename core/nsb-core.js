@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.20
+// NSB-CORE-VERSION 6.21
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -147,6 +147,18 @@ let NSB_BR = null;
 
 // =================== Session Authoring Tool: the builder ===================
 if (location.hostname === 'content-tools.nagwa.com') {
+  // ---- one session per TAB ----
+  // The tool keeps "the open session" in ONE localStorage slot shared by every tab, so a reload of tab 1 shows the session tab 2 opened last.
+  // Here that single key is kept per tab (sessionStorage); a new tab still starts from the last session (localStorage = seed). Set localStorage 'nsb:pertab' = '0' to switch it off.
+  try {
+    const K = 'session-builder.last-active-session-id', TK = 'nsb:tab:' + K, SP = Storage.prototype, g = SP.getItem, st = SP.setItem, rm = SP.removeItem;
+    if (localStorage.getItem('nsb:pertab') !== '0' && !SP.__nsbTab) {
+      SP.__nsbTab = true;
+      SP.getItem = function (k) { if (this === localStorage && k === K) { const v = g.call(sessionStorage, TK); if (v != null) return v; } return g.apply(this, arguments); };
+      SP.setItem = function (k, v) { if (this === localStorage && k === K) { try { st.call(sessionStorage, TK, String(v)); } catch (e) {} } return st.apply(this, arguments); };
+      SP.removeItem = function (k) { if (this === localStorage && k === K) { try { rm.call(sessionStorage, TK); } catch (e) {} } return rm.apply(this, arguments); };
+    }
+  } catch (e) {}
   const W = unsafeWindow;
   const startMain = () => {
 
@@ -154,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.20';
+const NSB_VERSION = '6.21';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
