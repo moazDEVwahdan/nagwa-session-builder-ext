@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.23
+// NSB-CORE-VERSION 6.24
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.23';
+const NSB_VERSION = '6.24';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -680,7 +680,7 @@ if (typeof document === 'undefined') { module.exports = Object.assign(NS_PURE, {
 else (function () {
   if (window.top !== window.self) return; // never build the panel inside the tool's preview iframes
   if (window.__nsPanel) { try { window.__nsStop && window.__nsStop(); } catch (e) {} window.__nsPanel.remove(); }
-  const { parseTSV, rowsFromGviz, buildConfig, fmtSpec, parseQuestions, horizontalToVertical } = NS_PURE;
+  const { parseTSV, rowsFromGviz, buildConfig, fmtSpec, parseQuestions, horizontalToVertical, norm: normL } = NS_PURE;
   const S = { aborted: false, last: Date.now(), what: '' };
   const sleep = ms => new Promise((res, rej) => { const t0 = Date.now(); (function tick() { if (S.aborted) return rej(new Error('STOPPED')); const left = ms - (Date.now() - t0); if (left <= 0) return res(); setTimeout(tick, Math.min(left, 250)); })(); });
   const $ = (s, r = document) => r.querySelector(s);
@@ -787,7 +787,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     <div id="v_guide" style="display:none"><div class="guide" id="gbody">Loading…</div><div class="hint" style="margin-top:8px"><a id="gopen">Open the guide in Google Sheets</a> · <a id="gdeck2">Open the slides template</a> · <a id="greload">reload</a></div></div>
     <div id="v_run" style="display:flex;flex-direction:column;gap:10px">
     <div class="sec"><div class="qh"><span class="lbl">Data source</span><span class="hint"><a id="gtpl" title="Opens the template sheet - use File > Make a copy">Sheet template</a> · <a id="gdeckt" title="Opens the Google Slides template - use File > Make a copy. Every slide case is explained in its speaker notes">Slides template</a></span></div>
-      <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><button class="b ghost" id="load">Load</button></div></div></div>
+      <div id="p_link"><div class="row"><input id="url" placeholder="Paste the Google Sheet tab link"><input id="rowno" type="number" min="2" placeholder="row" title="Sideways sheet: the row of the session (2 = the first one). Leave empty for the first." style="width:58px;flex:none"><input id="cols" placeholder="sessions: B or B:H" title="Sheet with one session per COLUMN (like the template): which columns to run, one after the other. B = the first session, B:H = B to H, B,D,F = those. Leave empty for the old layout." style="width:96px;flex:none"><button class="b ghost" id="load">Load</button></div></div></div>
     <div class="sec"><div class="qh"><span class="lbl">Question CSV (optional)</span><span class="hint"><a id="csvclr">clear</a></span></div>
       <div class="row"><button class="b ghost" id="csvEN" title="Upload the English question CSV (id, role, section, status, after slide)">EN CSV…</button><button class="b ghost" id="csvAR" title="Upload the Arabic question CSV">AR CSV…</button></div>
       <div class="hint" id="csvhint">Read from the sheet. Upload a file to use it instead of the sheet's CSV cell.</div></div>
@@ -807,7 +807,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   document.body.appendChild(panel); window.__nsPanel = panel;
   const R = q => root.querySelector(q);
   R('#ver').textContent = 'v' + NSB_VERSION + ' · Nagwa';
-  const STAGES = [['session', 'Session'], ['sections', 'Sections'], ['slides', 'Old Slides'], ['questions', 'Questions'], ['compile', 'Compile']];
+  const STAGES = [['session', 'Session'], ['sections', 'Sections'], ['slides', 'Old Slides'], ['questions', 'Questions'], ['compile', 'Compile'], ['export', 'Export']];
   R('#steps').innerHTML = STAGES.map(([k, t]) => '<div class="step" data-k="' + k + '">' + t + '</div>').join('');
   // ---------- selectable steps (default: all) + what must be ready for them ----------
   const ALWAYS = ['The sheet data is loaded (Load) and the Dry run shows no ✗', 'The right metasession for this language (it is opened if it is not already open)', 'No other dialog is open in the tool (Import / Exam / Arrange)'];
@@ -820,9 +820,12 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     ['import', 'Import', 'Import Ordered List from the CSV', ['Final CSV is filled: question id, role, section (12 digits)', 'Every section used in the CSV is in the session and Refresh is done', 'If the CSV has exam rows, the Exam section is in the session']],
     ['arrange', 'Arrange', 'Put each question after its slide', ['The slides are added and the questions are imported', 'The CSV 4th column ("after slide") is filled', 'The page is not saving (wait until it finishes)']],
     ['qjobs', 'QSA / Clone', 'Press QSA or Clone on the questions marked qsa / clone in the CSV', ['The questions are imported (and arranged)', 'CSV 4th column = qsa or clone for the questions to move / copy (empty = stays as a view only)', 'The QMS tab is open and signed in']],
-    ['compile', 'Compile', 'Click Compile on every non-Temp section', ['The slides and questions are in place', 'The non-Temp sections are in the session']]
+    ['compile', 'Compile', 'Click Compile on every non-Temp section', ['The slides and questions are in place', 'The non-Temp sections are in the session']],
+    ['exportpdf', 'Export PDF', 'Export > Start Export, then Download PDF (OFF by default - Export gives the session new ids and marks it exported)', ['Everything is built and compiled', 'The Export dialog shows no blocker (Compile all slides first)', 'The PDF is downloaded by the browser']],
+    ['exportdrive', 'Export + Drive', 'Export > Export and Send to Drive (OFF by default)', ['Everything is built and compiled', 'Google Drive is connected in the tool (it can ask you to approve Google access - the script never clicks that)', 'Needs the "Export and Send to Drive" button (shown when Drive is set up in the tool)']]
   ];
-  R('#chks').innerHTML = STEPS.map(([k, t, d]) => '<label class="chk" title="' + d + '"><input type="checkbox" id="st_' + k + '" checked>' + t + '</label>').join('');
+  const EXPORT_STEPS = ['exportpdf', 'exportdrive']; // never ticked by default / by the "all" link
+  R('#chks').innerHTML = STEPS.map(([k, t, d]) => '<label class="chk" title="' + d + '"><input type="checkbox" id="st_' + k + '"' + (k.startsWith('export') ? '' : ' checked') + '>' + t + '</label>').join('');
   const selSteps = () => STEPS.map(x => x[0]).filter(k => R('#st_' + k).checked);
   const openDD = new Set(); // which dropdowns the user opened (kept when the list is redrawn)
   R('#need').addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.k) { if (d.open) openDD.add(d.dataset.k); else openDD.delete(d.dataset.k); } }, true);
@@ -839,12 +842,12 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   };
   try { const sv = JSON.parse(localStorage.getItem('nsb:steps') || 'null'); if (Array.isArray(sv)) STEPS.forEach(([k]) => R('#st_' + k).checked = sv.includes(k)); } catch (e) {}
   R('#chks').addEventListener('change', renderNeed);
-  R('#sall').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = true); renderNeed(); };
+  R('#sall').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = !EXPORT_STEPS.includes(k)); renderNeed(); };
   R('#snone').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = false); renderNeed(); };
   renderNeed();
   const ui = {
     status(kind, text) { R('#pill').className = 'pill ' + kind; R('#ptxt').textContent = text; },
-    busy(b) { ['load', 'dry', 'en', 'ar', 'both'].forEach(id => R('#' + id).disabled = b); root.querySelectorAll('.chk input').forEach(i => i.disabled = b); R('#stop').disabled = !b; if (b) R('#cont').disabled = true; R('#bar').classList.toggle('run', b); },
+    busy(b) { b = b || !!S.queueBusy; ['load', 'dry', 'en', 'ar', 'both'].forEach(id => R('#' + id).disabled = b); root.querySelectorAll('.chk input').forEach(i => i.disabled = b); R('#stop').disabled = !b; if (b) R('#cont').disabled = true; R('#bar').classList.toggle('run', b); },
     stage(k) { let hit = false; root.querySelectorAll('.step').forEach(el => { const on = el.dataset.k === k; el.classList.toggle('on', on); el.classList.toggle('done', k === 'done' || (!hit && !on && !!k)); if (on) hit = true; }); },
     progress(d, t, label) { R('#fill').style.width = (t ? Math.round(d / t * 100) : 0) + '%'; R('#cap1').textContent = t ? (label || '') : ''; R('#cap2').textContent = t ? d + ' / ' + t : ''; }
   };
@@ -1609,11 +1612,84 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
 
   // ---------- main ----------
-  const saveResume = o => { try { sessionStorage.setItem('nsb:resume', JSON.stringify(Object.assign({ t: Date.now() }, o))); } catch (e) {} };
+  const saveResume = o => { try { sessionStorage.setItem('nsb:resume', JSON.stringify(Object.assign({ t: Date.now(), q: S.qctx || null }, o))); } catch (e) {} };
+  // ---------- Export (Export button -> dialog: Start Export / Export and Send to Drive -> Download PDF) ----------
+  const tid = id => document.querySelector('[data-testid="' + id + '"]');
+  const expDlg = () => tid('export-preflight-dialog');
+  /** o = { pdf, drive }. Opens the Export dialog of the open session, starts the export (the "Drive" button when o.drive), waits for it, downloads the PDF when o.pdf, closes the dialog. Never clicks a Google consent screen. */
+  async function exportSession(o) {
+    await openTab('Build Session'); await sleep(600); await waitSaved();
+    if (!expDlg()) {
+      const b = await waitFor(() => tid('export-session-button'), 20000, 'Export button');
+      if (b.disabled) throw new Error('the Export button is disabled' + (b.title ? ' (' + b.title + ')' : ''));
+      b.scrollIntoView({ block: 'center' }); await sleep(200); b.click(); await waitFor(expDlg, 20000, 'Export dialog'); await sleep(1200);
+    }
+    const dlgTxt = () => expDlg() ? txt(expDlg()) : '';
+    const problemText = () => { const e = ['export-preflight-blockers', 'export-preflight-problems', 'export-preflight-error-details'].map(tid).filter(Boolean).map(txt).join(' | '); return (e || dlgTxt()).slice(0, 300); };
+    try {
+      // 1) wait for the readiness check: Start button (not exported yet) or the download buttons (already exported)
+      const t0 = Date.now(); let st = '';
+      while (!st) {
+        if (!expDlg()) throw new Error('the Export dialog closed by itself');
+        if (tid('export-preflight-start') || tid('export-preflight-start-drive')) st = 'start';
+        else if (tid('export-preflight-download') || tid('export-preflight-download-pdf')) st = 'done';
+        else if (tid('export-preflight-retry') || tid('export-preflight-retry-confirm')) throw new Error('Export is not possible: ' + problemText());
+        else if (Date.now() - t0 > 240000) throw new Error('the Export dialog is not ready after 4 minutes: ' + problemText());
+        else await sleep(1500);
+      }
+      if (st === 'start') {
+        const sb = o.drive ? tid('export-preflight-start-drive') : tid('export-preflight-start');
+        if (!sb) throw new Error('"Export and Send to Drive" is not shown (Drive is not set up in the tool) - untick "Export + Drive" or use "Export PDF"');
+        if (sb.disabled) throw new Error('the Export start button is disabled: ' + problemText());
+        log('  Export: pressing "' + txt(sb) + '"'); sb.click(); await sleep(2000);
+        // 2) wait for the export to finish (download buttons appear) or fail
+        const t1 = Date.now();
+        for (;;) {
+          if (tid('export-preflight-download') || tid('export-preflight-download-pdf')) break;
+          if (!expDlg()) throw new Error('the Export dialog closed before the export finished');
+          if (tid('export-preflight-retry')) throw new Error('Export failed: ' + problemText());
+          if (Date.now() - t1 > 30 * 60 * 1000) throw new Error('the export did not finish in 30 minutes');
+          await sleep(2500);
+        }
+        log('  ✓ export finished');
+        if (o.drive) {
+          // with the Drive button the tool sends the files itself right after the export; wait for its answer
+          const t2 = Date.now(); let said = false;
+          for (;;) {
+            const d = dlgTxt();
+            if (/already exist|conflict|replace/i.test(d) && /drive/i.test(d)) throw new Error('Drive already has files with these names - decide in the Export dialog (the script does not overwrite): ' + d.slice(-200));
+            if (/(sending to drive failed|authorization expired|could not (send|upload)|drive.{0,20}(error|failed))/i.test(d)) throw new Error('Send to Drive failed: ' + d.slice(-200));
+            if ($$('a', expDlg()).some(a => /drive\.google\.com/.test(a.href)) || /(sent to drive|saved to drive|delivered to drive|uploaded to drive|files? (is|are) in (your )?drive)/i.test(d)) break;
+            if (Date.now() - t2 > 8000 && !said) { said = true; log('  waiting for Drive... (if Google asks to approve access, approve it yourself in the popup)'); }
+            if (Date.now() - t2 > 15 * 60 * 1000) throw new Error('Drive did not confirm after 15 minutes - check the Export dialog');
+            await sleep(2500);
+          }
+          log('  ✓ sent to Drive');
+        }
+      } else {
+        log('  already exported (the tool still holds the result) - not exporting again');
+        if (o.drive) {
+          const sd = tid('export-preflight-send-drive'); if (!sd) throw new Error('"Send to Drive" is not shown (Drive is not set up in the tool)');
+          log('  Export: pressing "' + txt(sd) + '"'); sd.click();
+          const t2 = Date.now();
+          for (;;) { const d = dlgTxt(); if (/(sending to drive failed|authorization expired)/i.test(d)) throw new Error('Send to Drive failed: ' + d.slice(-200)); if ($$('a', expDlg()).some(a => /drive\.google\.com/.test(a.href)) || /(sent to drive|saved to drive|delivered to drive|uploaded to drive)/i.test(d)) break; if (Date.now() - t2 > 15 * 60 * 1000) throw new Error('Drive did not confirm after 15 minutes'); await sleep(2500); }
+          log('  ✓ sent to Drive');
+        }
+      }
+      if (o.pdf) {
+        const pb = await waitFor(() => tid('export-preflight-download-pdf'), 120000, 'the "Download PDF" button');
+        log('  Export: pressing "' + txt(pb) + '"'); pb.click(); await sleep(4000);
+        log('  ✓ PDF download started (see the browser downloads)');
+      }
+    } finally {
+      const c = tid('export-preflight-close') || tid('export-preflight-dismiss'); if (c) { c.click(); await sleep(600); }
+    }
+  }
+
   async function runLang(rows, lang, opts = {}) {
     if (!opts.deck) { try { opts.deck = buildConfig(rows, lang).deck || ''; } catch (e) {} }
-    const wantDeck = (opts.steps || STEPS.map(x => x[0])).includes('newslides') && !!deckLink(opts);
-    if ((opts.steps || STEPS.map(x => x[0])).includes('newslides') && !wantDeck) log('new slides: no "Google Slides Link" row in the sheet - no new slides');
+    const wantDeck = (opts.steps || STEPS.map(x => x[0]).filter(k => !EXPORT_STEPS.includes(k))).includes('newslides') && !!deckLink(opts);
+    if ((opts.steps || STEPS.map(x => x[0]).filter(k => !EXPORT_STEPS.includes(k))).includes('newslides') && !wantDeck) log('new slides: no "Google Slides Link" row in the sheet - no new slides');
     // the deck downloads in the background while the session is opened first (the only thing read from the sheet up front is the session id)
     const deckP = wantDeck ? loadDeckPlan(deckLink(opts), lang) : null; if (deckP) deckP.catch(() => {});
     let sessionReady = false;
@@ -1663,7 +1739,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       log('Dry run finished - nothing was changed.'); return;
     }
 
-    const want = new Set(opts.steps || STEPS.map(x => x[0])), has = k => want.has(k);
+    const want = new Set(opts.steps || STEPS.map(x => x[0]).filter(k => !EXPORT_STEPS.includes(k))), has = k => want.has(k);
     log('steps: ' + (STEPS.filter(x => has(x[0])).map(x => x[1]).join(' → ') || 'none') + (want.size < STEPS.length ? '   (the steps left out are assumed to be done already)' : ''));
 
     if (cfg.fromDeck) { ui.stage('sections'); log('new sections: ' + cfg.newTitles.map((t, i) => (cfg.newIdx[i] + 1) + '="' + t + '"').join(' · ')); await createNewSections(cfg, lang, rows); }
@@ -1768,6 +1844,11 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     else { const n = await clickCompile(todo); ck.compiled = Object.assign(ck.compiled || {}, Object.fromEntries(todo.map(x => [x, sig]))); ckSet(cfg.metasession, ck); log('compile clicked for ' + n + ' section(s) (not waiting for the result)'); }
     }
 
+    if (has('exportpdf') || has('exportdrive')) {
+      ui.stage('export'); log('export');
+      if (ck.exported) log('  ✓ already exported by this tool (' + ck.exported + ') - skipped (exporting again would give the session new ids). To export again press Export in the tool yourself.');
+      else { await exportSession({ pdf: has('exportpdf'), drive: has('exportdrive') }); ck.exported = new Date().toISOString().slice(0, 16).replace('T', ' '); ckSet(cfg.metasession, ck); }
+    }
     await openTab('Build Session'); await sleep(600);
     const bad = Object.entries(typeMap).filter(([id, t]) => !cardSelect(id) || cardSelect(id).value !== t);
     log('report: items ' + (base == null ? '?' : base) + ' → ' + itemsCount() + ' · types ' + (bad.length ? '✗ ' + bad.map(b => b[0]).join(',') : '✓'));
@@ -1776,6 +1857,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 
   const orient = raw => {
     let rn = 0; try { rn = +(R('#rowno').value || 0); localStorage.setItem('nsb:rowno', String(rn || '')); } catch (e) {}
+    { const mr = raw.find(r => normL(String(r[0] || '')).startsWith('en metasession id')); if (mr && mr.slice(1).filter(c => String(c || '').trim()).length > 1 && !(R('#cols').value || '').trim()) throw new Error('this sheet has several sessions in columns - write which ones in the "sessions" box next to the link (B for the first, B:H for a range)'); }
     const h = horizontalToVertical(raw, rn); if (!h) return raw;
     if (h.error) throw new Error(h.error);
     log('sideways sheet: session in row ' + h.rowNo + (h.name ? ' - "' + h.name + '"' : '')); return h.rows;
@@ -1791,7 +1873,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   // question CSV files uploaded in the panel replace the sheet's "Final CSV" cell for that language
   const CSV_UP = { EN: null, AR: null };
   const cleanCsv = t => String(t || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').map(l => l.replace(/"/g, '').replace(/[,;]+\s*$/, '').trim()).filter(l => l && (/\d{12}|^new\s*[#_]?\d+/i.test(l))).join('\n');
-  const withUploads = rows => { rows = rows.map(r => r.slice()); for (const L of ['EN', 'AR']) { if (CSV_UP[L] == null) continue; const key = 'final csv for ' + L.toLowerCase(), i = rows.findIndex(r => String(r[0] || '').trim().toLowerCase().startsWith(key)), row = ['Final CSV for ' + (L === 'EN' ? 'En' : 'Ar') + ' Question', CSV_UP[L].text]; if (i >= 0) rows[i] = row; else rows.push(row); } return rows; };
+  const withUploads = rows => { if (S.noUploads) return rows; rows = rows.map(r => r.slice()); for (const L of ['EN', 'AR']) { if (CSV_UP[L] == null) continue; const key = 'final csv for ' + L.toLowerCase(), i = rows.findIndex(r => String(r[0] || '').trim().toLowerCase().startsWith(key)), row = ['Final CSV for ' + (L === 'EN' ? 'En' : 'Ar') + ' Question', CSV_UP[L].text]; if (i >= 0) rows[i] = row; else rows.push(row); } return rows; };
   const getRows = async src => withUploads(await getRows0(src));
   const csvHint = () => { const h = R('#csvhint'); if (!h) return; const a = ['EN', 'AR'].filter(L => CSV_UP[L]).map(L => L + ': ' + CSV_UP[L].name + ' (' + CSV_UP[L].text.split('\n').length + ' lines)'); h.textContent = a.length ? 'Using: ' + a.join(' · ') + ' (instead of the sheet)' : 'Read from the sheet. Upload a file to use it instead of the sheet\'s CSV cell.'; };
   const pickCsv = L => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,.tsv,.txt,text/csv,text/plain'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const text = cleanCsv(await f.text()); if (!text) { log('✗ ' + f.name + ': no question lines found (id, role, section ...)'); return; } CSV_UP[L] = { name: f.name, text }; csvHint(); log('question CSV ' + L + ': ' + f.name + ' → ' + text.split('\n').length + ' line(s) (used instead of the sheet)'); }; inp.click(); };
@@ -1803,7 +1885,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     S.cont = null; let li = 0, errMsg = '';
     try { const rows = await getRows(src); for (li = 0; li < langs.length; li++) { const i = li; await runLang(rows, langs[i], Object.assign({}, opts, { langsLeft: langs.slice(i), resume: opts.resume && i === 0 })); } if (!opts.dry) ui.stage('done'); }
     catch (e) { if (e.message === 'STOPPED') { log('■ stopped'); kind = 'stopped'; label = 'Stopped'; } else { log('ERROR ' + e.message); kind = 'error'; label = 'Error'; errMsg = e.message; } if (kind !== 'done') S.cont = { langs: langs.slice(li), opts: Object.assign({}, opts, { resume: false }) }; }
-    finally { S.running = false; ui.busy(false); ui.status(kind, label); if (S.cont) R('#cont').disabled = false; if (opts.parSlave) PAR.send({ t: 'status', pid: opts.parSlave, lang: langs.join('+'), kind, label, err: errMsg }); }
+    finally { S.running = false; ui.busy(false); ui.status(kind, label); if (S.cont && !S.queueBusy) R('#cont').disabled = false; if (opts.parSlave) PAR.send({ t: 'status', pid: opts.parSlave, lang: langs.join('+'), kind, label, err: errMsg }); }
+    return kind;
   };
   // ---------- Both = EN in this tab + AR in a second window, in parallel ----------
   // Tabs of the tool talk through a BroadcastChannel (same site). The tab that gets "Both" picks a free tool tab (or opens a new window),
@@ -1828,19 +1911,21 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       log((m.kind === 'done' ? '✓ ' : m.kind === 'error' ? '✗ ' : '■ ') + m.lang + ' tab: ' + m.label + (m.err ? ' - ' + m.err + ' (open that window and press ↻ Continue there)' : ''));
     }
   };
-  async function parRun(opts) {
+  async function parRun(opts, rows0) {
     if (!PAR.ch) { log('⚠ this browser has no BroadcastChannel - running EN then AR here'); return window.__nsRun(null, 'BOTH', opts); }
-    let rows; try { S.parBusy = true; ui.busy(true); ui.status('running', 'Loading sheet'); rows = await getRows(null); }
+    let rows; try { S.parBusy = true; ui.busy(true); ui.status('running', 'Loading sheet'); rows = rows0 || await getRows(null); }
     catch (e) { S.parBusy = false; ui.busy(false); log('ERROR ' + e.message); ui.status('error', 'Error'); return; }
     const pid = 'p' + Date.now().toString(36); S.par = pid;
     try {
       log('parallel: looking for a free tool tab for AR...');
       const pong = waitMsg(m => m.t === 'pong' && m.to === MY, 900); PAR.send({ t: 'ping' });
       let peer = await pong;
+      // the AR window of the previous queue session may still be finishing (e.g. after a page refresh): wait for it instead of opening another window
+      for (let w = 0; !peer && S.qctx && sessionStorage.getItem('nsb:parwin') && w < 360; w++) { if (w === 0) log('  waiting for the AR window of the previous session to be free...'); await sleep(5000); const pg = waitMsg(m => m.t === 'pong' && m.to === MY, 900); PAR.send({ t: 'ping' }); peer = await pg; }
       if (!peer) {
         log('  no free tab - opening a new window for AR (allow pop-ups for this site if the browser blocks it)');
         const ready = waitMsg(m => m.t === 'ready', 90000);
-        try { window.open(location.origin + location.pathname + '#nsb-par=' + pid, '_blank', 'noopener,popup,width=1280,height=900'); } catch (e) {}
+        try { sessionStorage.setItem('nsb:parwin', '1'); window.open(location.origin + location.pathname + '#nsb-par=' + pid, '_blank', 'noopener,popup,width=1280,height=900'); } catch (e) {}
         peer = await ready;
       } else log('  using your other open tool tab for AR');
       let ok = false;
@@ -1848,24 +1933,69 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       S.parBusy = false; ui.busy(false);
       if (!ok) { log('⚠ the second tab did not start (pop-up blocked or tab busy) - running EN then AR here, one after the other'); S.par = null; return window.__nsRun(rows, ['EN', 'AR'], opts); }
       log('✓ AR is running in the other window. This tab runs EN now.');
-      await window.__nsRun(rows, ['EN'], opts);
+      const arDone = waitMsg(m => m.t === 'status' && m.pid === pid, 12 * 3600 * 1000);
+      const kEn = await window.__nsRun(rows, ['EN'], opts);
+      if (S.qctx) { // in a queue the next session starts only when AR has finished too
+        if (kEn !== 'done') return kEn;
+        log('  EN done - waiting for the AR window to finish this session...'); const m = await Promise.race([arDone, (async () => { while (!S.aborted) await sleep(1000); return { kind: 'stopped' }; })()]);
+        return m && m.kind === 'done' ? 'done' : (m && m.kind) || 'error';
+      }
+      return kEn;
     } finally { S.parBusy = false; }
   }
   if (/[#&]nsb-par=/.test(location.hash)) { let n = 0; const iv = setInterval(() => { PAR.send({ t: 'ready' }); if (++n > 90 || S.running) clearInterval(iv); }, 1000); log('second window: waiting for the job from the EN tab...'); }
-  const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; if (lang === 'BOTH' && !opts.dry && R('#par').checked) return parRun(Object.assign({ steps: st }, opts)); window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
-  R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
+  // ---------- queue: several sessions (columns of the sheet), one after the other, same steps / options ----------
+  const colIdx = L => L.toUpperCase().split('').reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
+  const colName = i => { let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+  /** "B" / "B:H" / "B,D,F" / "B:D,F" -> [1, 2, ...] (0-based column numbers, A = 0, never A itself) */
+  const parseCols = str => { const out = []; for (const part of String(str || '').split(/[\s,;]+/).filter(Boolean)) { const m = /^([a-z]{1,2})(?:[:\-]([a-z]{1,2}))?$/i.exec(part); if (!m) throw new Error('cannot read "' + part + '" in Sessions (use B or B:H or B,D,F)'); const a = colIdx(m[1]), b = m[2] ? colIdx(m[2]) : a; if (a < 1 || b < a) throw new Error('"' + part + '": sessions start at column B, and a range goes left to right'); for (let i = a; i <= b; i++) if (!out.includes(i)) out.push(i); } return out; };
+  const colRows = (raw, ci) => raw.map(r => [r[0], r[ci] == null ? '' : r[ci]]);
+  const cellOf = (rows, label) => { const r = rows.find(x => normL(String(x[0] || '')).startsWith(label)); return r ? String(r[1] || '').trim() : ''; };
+  async function loadRaw() { if (window.__nsRows) return window.__nsRows; const url = R('#url').value.trim(); if (!url) throw new Error('put the Google Sheet link first'); window.__nsRows = await loadSheet(url); log('sheet loaded: ' + window.__nsRows.length + ' rows'); return window.__nsRows; }
+  function listSessions(raw, cols) { return cols.map(ci => { const rows = colRows(raw, ci); return { ci, name: colName(ci), rows, title: cellOf(rows, 'session name'), en: cellOf(rows, 'en metasession id'), ar: cellOf(rows, 'ar metasession id') }; }); }
+  async function runQueue(cols, lang, opts, from) {
+    from = from || 0; S.queueBusy = true; S.noUploads = cols.length > 1; ui.busy(true);
+    const results = [];
+    try {
+      const raw = await loadRaw(), list = listSessions(raw, cols);
+      if (cols.length > 1 && (CSV_UP.EN || CSV_UP.AR)) log('⚠ the uploaded question CSV files are ignored when several sessions run - each session reads its own "Final CSV" cell');
+      log('queue: ' + list.length + ' session(s)' + (from ? ' (continuing from #' + (from + 1) + ')' : '') + ' - steps: ' + ((opts.steps || []).join(', ') || 'default') + ' - ' + lang + (lang === 'BOTH' && !opts.dry && R('#par').checked ? ' (EN here + AR in a second window)' : ''));
+      list.forEach((x, i) => log('  ' + (i + 1) + '. column ' + x.name + ': ' + (x.title || '(no name)') + ' · EN ' + (x.en || '-') + ' · AR ' + (x.ar || '-')));
+      for (let i = from; i < list.length; i++) {
+        const x = list[i], needEn = lang !== 'AR', needAr = lang !== 'EN';
+        log('');
+        if ((needEn && !/^\d{12}$/.test(x.en)) || (needAr && !/^\d{12}$/.test(x.ar))) { log('⚠ queue ' + (i + 1) + '/' + list.length + ' column ' + x.name + ': no valid ' + (needEn && !/^\d{12}$/.test(x.en) ? 'EN' : 'AR') + ' Metasession ID - skipped'); results.push([x, 'skipped']); continue; }
+        log('═══ queue ' + (i + 1) + '/' + list.length + ' · column ' + x.name + ' · ' + (x.title || x.en || x.ar) + ' ═══');
+        S.qctx = { cols, lang, opts, idx: i };
+        let k;
+        if (lang === 'BOTH' && !opts.dry && R('#par').checked) k = await parRun(opts, x.rows);
+        else k = await window.__nsRun(x.rows, lang === 'BOTH' ? ['EN', 'AR'] : [lang], opts);
+        results.push([x, k]);
+        if (k !== 'done') { log('■ the queue stopped at column ' + x.name + ' (' + k + '). Fix it, then press ↻ Continue - it restarts this session (finished work is skipped) and goes on with the rest.'); S.cont = { queue: { cols: cols.slice(cols.indexOf(x.ci)), lang, opts: Object.assign({}, opts, { resume: false }) } }; break; }
+      }
+      log('');
+      log('queue summary: ' + results.map(([x, k]) => x.name + (k === 'done' ? ' ✓' : k === 'skipped' ? ' (skipped)' : ' ✗ ' + k)).join(' · '));
+      if (!S.cont) { ui.status('done', opts.dry ? 'Queue dry run done' : 'Queue done'); }
+    } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); }
+    finally { S.queueBusy = false; S.qctx = null; S.noUploads = false; ui.busy(false); if (S.cont) R('#cont').disabled = false; }
+  }
+  try { const v = localStorage.getItem('nsb:cols'); if (v) R('#cols').value = v; } catch (e) {}
+  const go = (lang, opts) => { opts = opts || {}; const st = selSteps(); if (!opts.dry && !st.length) { log('✗ tick at least one step first'); ui.status('error', 'No step'); return; } window.__nsRows = null; let cols = []; try { cols = parseCols(R('#cols').value); localStorage.setItem('nsb:cols', R('#cols').value.trim()); } catch (e) { log('✗ ' + e.message); ui.status('error', 'Sessions'); return; }
+    if (cols.length) { S.cont = null; return runQueue(cols, lang, Object.assign({ steps: st }, opts)); }
+    if (lang === 'BOTH' && !opts.dry && R('#par').checked) return parRun(Object.assign({ steps: st }, opts)); window.__nsRun(null, lang, Object.assign({ steps: st }, opts)); };
+  R('#load').onclick = async () => { try { window.__nsRows = null; ui.status('running', 'Loading sheet'); if (R('#cols').value.trim()) { const raw = await loadRaw(); listSessions(raw, parseCols(R('#cols').value)).forEach(x => log('  column ' + x.name + ': ' + (x.title || '(no name)') + ' · EN ' + (x.en || '-') + ' · AR ' + (x.ar || '-'))); ui.status('done', 'Sheet loaded'); return; } await getRows(); ui.status('done', 'Sheet loaded'); } catch (e) { log('ERROR ' + e.message); ui.status('error', 'Error'); } };
   R('#gdeckt').onclick = () => { const u = 'https://docs.google.com/presentation/d/' + DECK_TEMPLATE_ID + '/edit'; try { GM_openInTab(u, { active: true }); } catch (e) { window.open(u, '_blank'); } };
   R('#gtpl').onclick = () => { try { GM_openInTab('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', { active: true }); } catch (e) { window.open('https://docs.google.com/spreadsheets/d/' + TEMPLATE_ID + '/edit', '_blank'); } };
   R('#csvEN').onclick = () => pickCsv('EN'); R('#csvAR').onclick = () => pickCsv('AR'); R('#csvclr').onclick = () => { CSV_UP.EN = CSV_UP.AR = null; csvHint(); };
   R('#dry').onclick = () => go('BOTH', { dry: true });
   R('#en').onclick = () => go('EN'); R('#ar').onclick = () => go('AR'); R('#both').onclick = () => go('BOTH');
-  R('#cont').onclick = () => { if (!S.cont || S.running) return; const c = S.cont; log('↻ Continue: reading the sheet again and retrying from the step that failed (' + c.langs.join(' + ') + ')'); window.__nsRows = null; window.__nsRun(null, c.langs, c.opts); };
+  R('#cont').onclick = () => { if (!S.cont || S.running || S.queueBusy) return; const c = S.cont; if (c.queue) { log('↻ Continue: re-reading the sheet and restarting the queue at the session that stopped'); window.__nsRows = null; S.cont = null; R('#cont').disabled = true; return runQueue(c.queue.cols, c.queue.lang, c.queue.opts); } log('↻ Continue: reading the sheet again and retrying from the step that failed (' + c.langs.join(' + ') + ')'); window.__nsRows = null; window.__nsRun(null, c.langs, c.opts); };
   R('#stop').onclick = () => { S.aborted = true; if (S.par) PAR.send({ t: 'stop', pid: S.par }); ui.status('stopped', 'Stopping…'); };
   log('ready (v' + NSB_VERSION + '). Paste the Sheet link, then Dry run / EN / AR. The Guide tab explains everything.');
   // continue automatically after the site refresh that follows the sections step (Tampermonkey re-loads this script)
   try {
     const r = JSON.parse(sessionStorage.getItem('nsb:resume') || 'null'); sessionStorage.removeItem('nsb:resume');
-    if (r && Date.now() - r.t < 10 * 60 * 1000) { log('↻ the site was refreshed - continuing the run'); setTimeout(() => window.__nsRun(r.rows, r.langs, { resume: true, steps: r.steps, deck: r.deck }), 2500); }
+    if (r && Date.now() - r.t < 10 * 60 * 1000) { log('↻ the site was refreshed - continuing the run'); setTimeout(async () => { const k = await window.__nsRun(r.rows, r.langs, { resume: true, steps: r.steps, deck: r.deck }); if (r.q && k === 'done') { log('↻ queue: continuing with the next session'); runQueue(r.q.cols, r.q.lang, r.q.opts, r.q.idx + 1); } }, 2500); }
   } catch (e) {}
 })();
 
