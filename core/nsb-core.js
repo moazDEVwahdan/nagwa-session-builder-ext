@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.24
+// NSB-CORE-VERSION 6.25
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.24';
+const NSB_VERSION = '6.25';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -319,6 +319,7 @@ var NS_PURE = (() => {
       if (c4 !== undefined && c5 === undefined && ((/\d/.test(c4) && !/[a-z]/i.test(c4)) || SEC_AFTER.test(c4))) after = c4;
       else if (c4 && !/^(none|empty|-|no)$/i.test(c4)) { if (/^(qsa|clone)$/i.test(c4)) status = c4.toLowerCase(); else { out.problems.push('line ' + (i + 1) + ': status must be empty / none / qsa / clone (got "' + c4 + '")'); return; } }
       const ph = /^N(?:EW)?[#_ ]?(\d{1,2})(?:[#_ ]?ID)?$/i.exec(sec || ''); // N1 / N1_ID / NEW#1 = "the Nth section of the sheet's New Sections list" (its real id is filled in after the sections exist)
+      if (/^sR/i.test(afterOf(after))) { out.problems.push('line ' + (i + 1) + ': after slide "' + after + '" - the tool only accepts a slide number or s2.3 (slide inside section 2), not the Recap form'); return; }
       if (ph) { out.rows.push({ id, role, section: 'NEW#' + ph[1], status, after: afterOf(after) }); return; }
       if (!ID12.test(sec || '')) { out.problems.push('line ' + (i + 1) + ': section must be a 12-digit id (got "' + (sec || '') + '")'); return; }
       out.rows.push({ id, role, section: sec, status, after: afterOf(after) }); // "3", "Item 3", "after slide 3" all -> "3"
@@ -817,9 +818,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     ['newslides', 'New slides', 'Create the deck sections in QMS and add the deck slides', ['The sheet has a "Google Slides Link" row (no link = no new slides) and the deck follows the {section} / {en} / {ar} convention', 'The Bridge userscript is installed and https://qms.nagwa.com/sections is open in another tab (signed in)', 'The Sections step is done; the page reloads once after the slides are added']],
     ['refresh', 'Refresh', 'Refresh the new sections from QMS', ['The new sections and the Exam section are in the session', 'Needed when questions changed in QMS (a refresh that would lower a question count is cancelled)']],
     ['exam', 'Exam', 'Create the exam in the Exam section', ['The Exam (Temp) section is in the session', 'The session name is in the sheet (it becomes the exam title)']],
-    ['import', 'Import', 'Import Ordered List from the CSV', ['Final CSV is filled: question id, role, section (12 digits)', 'Every section used in the CSV is in the session and Refresh is done', 'If the CSV has exam rows, the Exam section is in the session']],
-    ['arrange', 'Arrange', 'Put each question after its slide', ['The slides are added and the questions are imported', 'The CSV 4th column ("after slide") is filled', 'The page is not saving (wait until it finishes)']],
-    ['qjobs', 'QSA / Clone', 'Press QSA or Clone on the questions marked qsa / clone in the CSV', ['The questions are imported (and arranged)', 'CSV 4th column = qsa or clone for the questions to move / copy (empty = stays as a view only)', 'The QMS tab is open and signed in']],
+    ['import', 'Import', 'Import Ordered List from the CSV (the tool itself does QSA / Clone and puts each question after its slide)', ['Final CSV is filled: question id, role, section (12 digits), status (qsa / clone, optional), after slide (a number or s2.3, optional)', 'Every section used in the CSV is in the session and Refresh is done', 'The slides the questions go after are already in the session (run Old Slides / New slides first)', 'The tool checks each row and shows its own errors (question not in that section, After slide on an exam row ...)']],
     ['compile', 'Compile', 'Click Compile on every non-Temp section', ['The slides and questions are in place', 'The non-Temp sections are in the session']],
     ['exportpdf', 'Export PDF', 'Export > Start Export, then Download PDF (OFF by default - Export gives the session new ids and marks it exported)', ['Everything is built and compiled', 'The Export dialog shows no blocker (Compile all slides first)', 'The PDF is downloaded by the browser']],
     ['exportdrive', 'Export + Drive', 'Export > Export and Send to Drive (OFF by default)', ['Everything is built and compiled', 'Google Drive is connected in the tool (it can ask you to approve Google access - the script never clicks that)', 'Needs the "Export and Send to Drive" button (shown when Drive is set up in the tool)']]
@@ -1173,117 +1172,24 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 
   // ---------- questions: Import Ordered List -> Add Prepared ----------
   const importDlg = () => $$('[role=dialog]').find(d => vis(d) && /Ordered QMS import|Question Sheet|Paste from Google Sheets/i.test(txt(d)) && !!d.querySelector('.gsheet__grid, .question-sheet__row'));
-  // ---------- arrange: put each imported question after its slide ("after slide" = N-th slide tile, counted over the slides only)
-  // New Arrange dialog: tiles are selected by click, dropped on the "gap" between tiles, and the page is locked ("temporarily unavailable")
-  // while it saves after every move - so every group of questions that belongs after the same slide is moved in ONE drag.
-  // A multi-part question shows as several tiles (id.01, id.02 ...); all its parts travel together.
-  const arrDlg = () => $$('[role=dialog]').find(d => vis(d) && /Arrange Slides/.test(txt(d)));
-  const arrBusy = () => { const d = arrDlg(); return !!d && /temporarily unavailable/i.test(txt(d)); };
-  const arrSettle = async () => { await sleep(600); const t0 = Date.now(); while (arrBusy() && Date.now() - t0 < 90000) await sleep(500); await sleep(800); };
-  const arrSelN = () => { const d = arrDlg(); const m = d ? txt(d).match(/(\d+) selected/) : null; return m ? +m[1] : 0; };
-  const arrClear = async () => { await arrSettle(); for (let i = 0; i < 4 && arrSelN(); i++) { const b = $$('button', arrDlg()).find(x => vis(x) && txt(x) === 'Clear'); if (b) b.click(); await sleep(900); await arrSettle(); } };
-  async function dragToGap(src, gap) {
-    const dt = new DataTransfer(); dt.setData('text/plain', 'x');
-    const ev = (t, el) => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return new DragEvent(t, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: x, clientY: y, screenX: x, screenY: y }); };
-    src.dispatchEvent(ev('dragstart', src)); await sleep(400);
-    gap.dispatchEvent(ev('dragenter', gap)); gap.dispatchEvent(ev('dragover', gap)); await sleep(400);
-    gap.dispatchEvent(ev('drop', gap)); src.dispatchEvent(ev('dragend', gap));
-  }
-  async function arrangeQuestions(rowsQ, cfg) {
-    const want = rowsQ.filter(r => /\d/.test(r.after || '')); if (!want.length) { log('  arrange: no "after slide" values - skipped'); return 0; }
-    // "s2.3" (3rd slide inside new section 2) / "sR.2" (2nd slide of the Recap part) -> the plain slide number over the whole session; checked BEFORE anything is moved
-    if (want.some(r => /^s/i.test(r.after))) {
-      const sj = await getSessionJson(cfg.metasession), slides = (sj.items || []).filter(i => i.kind === 'slide'), bad = [], cache = {};
-      for (const r of want) {
-        const m = /^s(\d+|R)\.(\d+)$/i.exec(r.after); if (!m) continue;
-        const isR = /^r$/i.test(m[1]), sec = isR ? null : cfg.sections[+m[1] - 1], n = +m[2];
-        if (!isR && (!sec || /^NEW#/.test(sec))) { bad.push(r.id + ': "' + r.after + '" - there is no section #' + m[1] + ' (the sheet lists ' + cfg.sections.length + ')'); continue; }
-        const inSec = isR ? slides.filter(i => !i.sectionId) : slides.filter(i => String(i.sectionId) === String(sec));
-        if (n < 1 || n > inSec.length) { bad.push(r.id + ': "' + r.after + '" - ' + (isR ? 'the Recap part' : 'section ' + m[1] + ' (' + sec + ')') + ' has ' + inSec.length + ' slide(s), not ' + n); continue; }
-        const g = slides.indexOf(inSec[n - 1]) + 1; cache[r.after] = g; r.afterGlobal = g;
-      }
-      if (bad.length) { bad.forEach(b => log('  ✗ ' + b)); throw new Error('arrange: ' + bad.length + ' "after slide" value(s) point to a slide that is not in that section - nothing was moved'); }
-      Object.keys(cache).forEach(k => log('  after slide ' + k + ' → slide ' + cache[k] + ' of the session'));
-    }
-    await openTab('Build Session'); await sleep(600);
-    const btn = $('.session-outline-arrange') || $('[aria-label="Arrange slides"]'); if (!btn) throw new Error('Arrange button not found');
-    btn.scrollIntoView({ block: 'center' }); await sleep(200); btn.click(); await waitFor(() => arrDlg(), 15000, 'Arrange dialog'); await sleep(1200);
-    const lab = t => (txt(t).match(/\d{12}(\.\d+)?/) || [''])[0];
-    const tiles = () => $$('.session-arrange-tile', arrDlg()), byLab = l => tiles().find(t => lab(t) === l), slidesNow = () => tiles().filter(t => !lab(t));
-    const railTiles = t => $$('.session-arrange-tile', t.closest('.session-arrange-rail'));
-    const all = tiles().map(lab).filter(Boolean), groups = {};
-    for (const r of want) { const n = r.afterGlobal || +r.after.match(/\d+/)[0]; const parts = all.filter(l => l.slice(0, 12) === r.id); if (!parts.length) log('  ⚠ question ' + r.id + ' not found in Arrange'); (groups[n] = groups[n] || []).push(...parts); }
-    const groupOk = (n, labels) => { const a = slidesNow()[n - 1]; if (!a) return false; const rt = railTiles(a), i = rt.indexOf(a); return labels.every((l, k) => rt[i + 1 + k] && lab(rt[i + 1 + k]) === l); };
-    let moved = 0;
-    try {
-      for (const n of Object.keys(groups).map(Number).sort((a, b) => a - b)) {
-        const labels = groups[n]; if (!labels.length) continue;
-        if (!slidesNow()[n - 1]) { log('  ⚠ no slide number ' + n + ' - its questions are left where they are'); continue; }
-        if (groupOk(n, labels)) continue;
-        await arrClear();
-        for (const l of labels) { const t = byLab(l); t.scrollIntoView({ block: 'center' }); await sleep(150); t.click(); await sleep(300); }
-        if (arrSelN() !== labels.length) throw new Error('selection mismatch for slide ' + n + ': selected ' + arrSelN() + ' of ' + labels.length);
-        const a = slidesNow()[n - 1], idx = railTiles(a).indexOf(a);
-        const gap = $('.session-arrange-gap[data-testid$="-' + (idx + 1) + '"]', a.closest('.session-arrange-rail')); if (!gap) throw new Error('drop gap not found after slide ' + n);
-        await dragToGap(byLab(labels[0]), gap);
-        await waitFor(() => groupOk(n, labels), 40000, 'questions to move after slide ' + n).catch(() => { throw new Error('could not move the questions after slide ' + n); });
-        moved += labels.length; await arrSettle();
-      }
-      await arrClear();
-    } finally {
-      await arrSettle(); const x = $('.session-arrange-close', arrDlg() || document); x && x.click(); await sleep(600);
-    }
-    await waitSaved();
-    log('  ✓ arranged: ' + moved + ' tile(s) moved after their slides');
-    return moved;
-  }
-
-  /** QSA / Clone: every question marked in the CSV status column gets its QSA or Clone button pressed, then the tool's own "Clone (n)" / "QSA (n)" button runs the job */
-  async function runQuestionJobs(rowsQ) {
-    const want = rowsQ.filter(r => r.status === 'qsa' || r.status === 'clone'); if (!want.length) { log('  QSA / Clone: no question is marked - skipped'); return 0; }
-    await openTab('Build Session'); await sleep(1000);
-    const idOf = g => { let p = g; for (let k = 0; k < 6 && p; k++, p = p.parentElement) { const m = txt(p).match(/\b\d{12}\b/); if (m) return m[0]; } return ''; };
-    let total = 0;
-    for (const mode of ['clone', 'qsa']) {
-      const ids = [...new Set(want.filter(r => r.status === mode).map(r => r.id.split('.')[0]))]; if (!ids.length) continue;
-      const groups = $$('.session-item-job-pick').filter(vis), found = [];
-      for (const id of ids) {
-        const g = groups.find(x => idOf(x) === id), b = g && g.querySelector('[data-testid="question-' + mode + '-select"]');
-        if (!b) { log('  ⚠ ' + mode.toUpperCase() + ': question ' + id + ' has no ' + (mode === 'qsa' ? 'QSA' : 'Clone') + ' button (is its section a Temp section? is it imported?)'); continue; }
-        if (b.getAttribute('aria-pressed') !== 'true') { b.scrollIntoView({ block: 'center' }); await sleep(120); b.click(); await sleep(150); }
-        if (b.getAttribute('aria-pressed') === 'true') found.push(id); else log('  ⚠ ' + id + ': the ' + mode + ' button did not stay pressed');
-      }
-      if (!found.length) continue;
-      const bulk = await waitFor(() => $('[data-testid="question-jobs-' + mode + '"]'), 8000, 'the "' + (mode === 'qsa' ? 'QSA' : 'Clone') + ' (n)" button');
-      log('  ' + mode.toUpperCase() + ': ' + found.length + ' question(s) selected → pressing "' + txt(bulk) + '"');
-      bulk.click(); await sleep(1200);
-      // a confirm dialog may ask first: its main button is pressed
-      const dlg = () => $$('[role=dialog]').find(d => vis(d) && /clone|move|qsa/i.test(txt(d)));
-      const d = dlg(); if (d) { const bs = $$('button', d).filter(b => !/^(cancel|close|×|x)$/i.test(txt(b)) && !b.disabled); const go = bs[bs.length - 1]; if (go) { log('    confirm: "' + txt(go) + '"'); go.click(); } }
-      // wait until the job finishes (the tool shows "Cloned n questions." / "Moved n questions ..." or an error)
-      const done = () => /(Cloned|Moved) \d+ question|could not be (cloned|moved|started)/i.test(document.body.innerText);
-      await waitFor(done, 300000, 'the ' + mode + ' job to finish', 1500).catch(e => { if (e.message === 'STOPPED') throw e; log('  ⚠ ' + e.message + ' - check the page'); });
-      const m = (document.body.innerText.match(/(Cloned|Moved) \d+ question[^.\n]*\./i) || [])[0]; const er = (document.body.innerText.match(/\d+ questions? could not be (?:cloned|moved|started)\.?/i) || [])[0];
-      log('    ' + (m || 'finished') + (er ? ' ⚠ ' + er : '')); total += found.length; await waitSaved(); await sleep(1500);
-    }
-    return total;
-  }
-
+  // ---------- import: the tool's "Import Ordered List" now takes status (qsa / clone) and "after slide" itself - the script only pastes the CSV ----------
   async function importQuestions(rowsQ) {
     await openTab('Build Session'); await sleep(600); const before = itemsCount();
     await openTab('Question Import');
     (await waitFor(() => byText('button', 'Import Ordered List'), 20000, 'Import Ordered List button')).click();
     const d = await waitFor(importDlg, 10000, 'Import Ordered List dialog');
     const T = String.fromCharCode(9), N = String.fromCharCode(10);
-    const dt = new DataTransfer(); dt.setData('text/plain', rowsQ.map(r => [r.id, r.role, r.section].join(T)).join(N));
+    const dt = new DataTransfer(); dt.setData('text/plain', rowsQ.map(r => [r.id, r.role, r.section, r.status || '', r.role === 'exam' ? '' : (r.after || '')].join(T)).join(N));
     const grid = d.querySelector('.gsheet__grid'); await sleep(300);
     (grid.querySelector('td,th') || grid).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     await sleep(600); d.querySelector('.question-sheet__paste-apply').click(); await sleep(1800);
     const rowEls = () => $$('.question-sheet__row', d);
     // the role / section selects are checked (and fixed if the paste did not set them)
-    rowEls().forEach((el, i) => { const [roleSel, secSel] = $$('select', el); const r = rowsQ[i]; if (!r) return;
+    rowEls().forEach((el, i) => { const [roleSel, secSel, stSel] = $$('select', el); const afIn = $$('input', el).pop(); const r = rowsQ[i]; if (!r) return;
       if (roleSel && roleSel.value !== r.role) setVal(roleSel, r.role);
-      if (secSel && secSel.value !== r.section) setVal(secSel, r.section); });
+      if (secSel && secSel.value !== r.section) setVal(secSel, r.section);
+      if (stSel && stSel.value !== (r.status || '')) setVal(stSel, r.status || '');
+      const wantAfter = r.role === 'exam' ? '' : (r.after || ''); if (afIn && afIn.value !== wantAfter) setVal(afIn, wantAfter); });
     await sleep(800);
     const bad = $$('.question-sheet__row--invalid', d).map(el => ((txt(el.querySelector('.question-sheet__row-index,td,th')) || '?') + ': ' + txt(el.querySelector('.question-sheet__errors')))).concat($$('.question-sheet__errors', d).filter(e => !e.closest('.question-sheet__row')).map(e => txt(e)));
     const count = rowEls().length;
@@ -1294,9 +1200,15 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       throw new Error('Import Ordered List reported errors - fix the CSV / sections and run again');
     }
     log('  ✓ ' + count + ' row(s) applied, no errors');
+    { const tg = $$('.question-sheet__after-target', d).map(x => txt(x)).filter(Boolean); if (tg.length) log('  after slide → ' + tg.slice(0, 6).join(' | ') + (tg.length > 6 ? ' ... (' + tg.length + ' rows)' : '')); const nq = rowsQ.filter(r => r.status === 'qsa').length, nc = rowsQ.filter(r => r.status === 'clone').length; if (nq || nc) log('  status: ' + nc + ' clone, ' + nq + ' QSA - done by the tool during the import'); }
     await waitStable(1000);
     $$('button', d).find(b => txt(b) === 'Import questions').click();
     await waitFor(() => !importDlg(), 60000, 'import dialog to close');
+    if (rowsQ.some(r => r.status)) { // the tool runs the QSA / Clone jobs after the import: wait for its answer (or give up quietly after 6 minutes)
+      const done = () => /(Cloned|Moved) \d+ question|could not be (cloned|moved|started)/i.test(document.body.innerText);
+      await waitFor(done, 360000, 'the QSA / Clone result', 2000).catch(e => { if (e.message === 'STOPPED') throw e; log('  ⚠ ' + e.message + ' - check the page'); });
+      const m = (document.body.innerText.match(/(Cloned|Moved) \d+ question[^.\n]*\./i) || [])[0], er = (document.body.innerText.match(/\d+ questions? could not be (?:cloned|moved|started)\.?/i) || [])[0]; if (m || er) log('  ' + (m || '') + (er ? ' ⚠ ' + er : ''));
+    }
     await waitSaved();
     // the import adds the questions straight into the session; "Add Prepared (n)" is only pressed if the page still shows some waiting
     await sleep(1500);
@@ -1765,7 +1677,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       log('sections: not selected - skipped');
       const need = new Set();
       if (has('slides')) cfg.sections.forEach(i => need.add(i));
-      if (has('refresh') || has('arrange') || has('compile')) [...cfg.sections, cfg.temp].filter(Boolean).forEach(i => need.add(i));
+      if (has('refresh') || has('import') || has('compile')) [...cfg.sections, cfg.temp].filter(Boolean).forEach(i => need.add(i));
       if (has('exam') && cfg.temp) need.add(cfg.temp);
       if (has('import')) q.rows.forEach(r => need.add(r.section));
       const miss = [...need].filter(id => !cardSelect(id));
@@ -1815,7 +1727,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     }
 
     // 4) questions
-    if (['refresh', 'exam', 'import', 'arrange'].some(has)) { ui.stage('questions'); ui.progress(0, 0); }
+    if (['refresh', 'exam', 'import'].some(has)) { ui.stage('questions'); ui.progress(0, 0); }
     const ck = ckGet(cfg.metasession); const nonTemp = [...cfg.sections, cfg.temp].filter(Boolean);
     let qAdded = 0;
     const qOk = q.rows.length && !q.problems.length;
@@ -1832,8 +1744,6 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       log('import ordered list');
       qAdded = await importQuestions(q.rows);
     } else if (has('import')) log('import ordered list: skipped (no valid question CSV)');
-    if (has('arrange')) { log('arrange'); if (qOk) await arrangeQuestions(q.rows, cfg); else log('  skipped (no valid question CSV)'); }
-    if (has('qjobs')) { log('QSA / Clone'); if (qOk) await runQuestionJobs(q.rows); else log('  skipped (no valid question CSV)'); }
 
     // 5) compile every section that is not Temp (click only, no waiting)
     if (!has('compile')) log('compile: not selected - skipped'); else {
