@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.30
+// NSB-CORE-VERSION 6.31
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.30';
+const NSB_VERSION = '6.31';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -890,6 +890,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   ];
   const EXPORT_STEPS = ['exportpdf', 'exportdrive']; // never ticked by default / by the "all" link
   R('#chks').innerHTML = STEPS.map(([k, t, d]) => '<label class="chk" title="' + d + '"><input type="checkbox" id="st_' + k + '"' + (k.startsWith('export') ? '' : ' checked') + '>' + t + '</label>').join('');
+  const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
+  const qFileGet = () => lsGet('nsb:qfile', null), nqSource = () => { try { return localStorage.getItem('nsb:nqsrc') === 'file' ? 'file' : 'slides'; } catch (e) { return 'slides'; } };
   const selSteps = () => STEPS.map(x => x[0]).filter(k => R('#st_' + k).checked);
   const renderNeed = () => {
     root.querySelectorAll('.chk').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
@@ -1378,9 +1380,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     if (imgs) log('  deck: ' + imgs + ' image(s) will be created as Image Placeholder widgets (the Drive link goes into "Image link", the note into "Graphic Note") - add the real image from there');
     return plan;
   }
-  const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const qFileGet = () => lsGet('nsb:qfile', null), nqSource = () => { try { return localStorage.getItem('nsb:nqsrc') === 'file' ? 'file' : 'slides'; } catch (e) { return 'slides'; } };
   const API = '/session-authoring-tool/api/';
   async function apiJson(path, body, ms) {
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), ms || 240000);
