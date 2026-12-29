@@ -486,7 +486,7 @@ var NS_DECK = (() => {
     for (const ln of String(text || '').replace(/\r/g, '').split('\n')) {
       const m = /^\s*after[_ ]?slide\s*:\s*(.*)$/i.exec(ln);
       if (m) { const after = parseQAfter(m[1]); if (!after) errors.push('cannot read "after_slide: ' + m[1].trim() + '" (use 1.0 / 1.end = start / end of new section 1, or 1(I{2}) / 1(R{1}) = after an old slide)'); g = { spec: m[1].trim(), after, raw: [] }; groups.push(g); }
-      else if (g) g.raw.push(ln); else if (ln.trim() && !stray) { stray = true; errors.push('the file must start with an "after_slide:" line (text found before it)'); }
+      else if (g) g.raw.push(ln); else if (ln.trim() && !/^\s*#/.test(ln) && !stray) { stray = true; errors.push('the file must start with an "after_slide:" line (text found before it)'); }
     }
     const out = [];
     for (const gr of groups) {
