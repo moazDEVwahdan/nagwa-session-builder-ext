@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.25
+// NSB-CORE-VERSION 6.26
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.25';
+const NSB_VERSION = '6.26';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -767,14 +767,6 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 .chk{display:flex;align-items:center;gap:7px;padding:6px 8px;border:1.5px solid #e5e7eb;border-radius:9px;background:#f9fafb;cursor:pointer;font-size:12px;font-weight:600;color:#374151;user-select:none;transition:all .15s}
 .chk.on{border-color:#6366f1;background:#eef2ff;color:#4338ca}
 .chk input{flex:none;width:14px;height:14px;min-width:0;padding:0;margin:0;box-shadow:none}
-.need{font-size:11px;line-height:1.55;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:9px 12px}
-.need b{display:block;margin-top:6px}.need ul{margin:4px 0 0;padding-left:16px}
-.need summary{cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;user-select:none}
-.need summary::-webkit-details-marker{display:none}
-.need summary:after{content:'▾';font-size:13px;transition:transform .15s}
-.need details[open]>summary:after{transform:rotate(180deg)}
-.need details details{margin-top:6px;background:#fffdf5;border:1px solid #fde68a;border-radius:8px;padding:6px 9px}
-.need details details>summary{font-weight:600}
 </style>
 <div class="card" id="card">
   <div class="head" id="drag">
@@ -793,7 +785,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       <div class="row"><button class="b ghost" id="csvEN" title="Upload the English question CSV (id, role, section, status, after slide)">EN CSV…</button><button class="b ghost" id="csvAR" title="Upload the Arabic question CSV">AR CSV…</button></div>
       <div class="hint" id="csvhint">Read from the sheet. Upload a file to use it instead of the sheet's CSV cell.</div></div>
     <div class="sec"><div class="qh"><span class="lbl">Steps to run</span><span class="hint"><a id="sall">all</a> · <a id="snone">none</a></span></div>
-      <div class="chks" id="chks"></div><div class="need" id="need"></div></div>
+      <div class="chks" id="chks"></div></div>
     <div class="sec"><div class="lbl">Run</div><div class="grid">
       <button class="b dry" id="dry">Dry run</button><button class="b en" id="en">EN</button><button class="b ar" id="ar">AR</button>
       <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button>
@@ -811,35 +803,26 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   const STAGES = [['session', 'Session'], ['sections', 'Sections'], ['slides', 'Old Slides'], ['questions', 'Questions'], ['compile', 'Compile'], ['export', 'Export']];
   R('#steps').innerHTML = STAGES.map(([k, t]) => '<div class="step" data-k="' + k + '">' + t + '</div>').join('');
   // ---------- selectable steps (default: all) + what must be ready for them ----------
-  const ALWAYS = ['The sheet data is loaded (Load) and the Dry run shows no ✗', 'The right metasession for this language (it is opened if it is not already open)', 'No other dialog is open in the tool (Import / Exam / Arrange)'];
   const STEPS = [
-    ['sections', 'Sections', 'Add the new / exam / old sections and set their types', ['The new, Exam and Old section ids are filled in the sheet and exist in QMS', 'If anything is added the page reloads once and the run continues by itself']],
-    ['slides', 'Old Slides', 'Move the slides from the old sessions', ['The Sections step is done (all sections are in the session with the right types)', 'The old metasessions are exported (they open in "Insert old Session")', 'The x&gt;y mapping lines are filled (the Dry run checks them)']],
-    ['newslides', 'New slides', 'Create the deck sections in QMS and add the deck slides', ['The sheet has a "Google Slides Link" row (no link = no new slides) and the deck follows the {section} / {en} / {ar} convention', 'The Bridge userscript is installed and https://qms.nagwa.com/sections is open in another tab (signed in)', 'The Sections step is done; the page reloads once after the slides are added']],
-    ['refresh', 'Refresh', 'Refresh the new sections from QMS', ['The new sections and the Exam section are in the session', 'Needed when questions changed in QMS (a refresh that would lower a question count is cancelled)']],
-    ['exam', 'Exam', 'Create the exam in the Exam section', ['The Exam (Temp) section is in the session', 'The session name is in the sheet (it becomes the exam title)']],
-    ['import', 'Import', 'Import Ordered List from the CSV (the tool itself does QSA / Clone and puts each question after its slide)', ['Final CSV is filled: question id, role, section (12 digits), status (qsa / clone, optional), after slide (a number or s2.3, optional)', 'Every section used in the CSV is in the session and Refresh is done', 'The slides the questions go after are already in the session (run Old Slides / New slides first)', 'The tool checks each row and shows its own errors (question not in that section, After slide on an exam row ...)']],
-    ['compile', 'Compile', 'Click Compile on every non-Temp section', ['The slides and questions are in place', 'The non-Temp sections are in the session']],
-    ['exportpdf', 'Export PDF', 'Export > Start Export, then Download PDF (OFF by default - Export gives the session new ids and marks it exported)', ['Everything is built and compiled', 'The Export dialog shows no blocker (Compile all slides first)', 'The PDF is downloaded by the browser']],
-    ['exportdrive', 'Export + Drive', 'Export > Export and Send to Drive (OFF by default)', ['Everything is built and compiled', 'Google Drive is connected in the tool (it can ask you to approve Google access - the script never clicks that)', 'Needs the "Export and Send to Drive" button (shown when Drive is set up in the tool)']]
+    ['newsections', 'New Sections', 'Create the new sections in QMS (only the ones without an id) and add them to the session, with the Exam section and their types'],
+    ['oldsections', 'Old Sections (Temp)', 'Add the old sections to the session as Temp'],
+    ['slides', 'Old Slides', 'Move the slides from the old sessions'],
+    ['newslides', 'New slides', 'Create the deck sections in QMS and add the deck slides'],
+    ['refresh', 'Refresh', 'Refresh the new sections from QMS'],
+    ['exam', 'Exam', 'Create the exam in the Exam section'],
+    ['import', 'Import', 'Import Ordered List from the CSV (the tool itself does QSA / Clone and puts each question after its slide)'],
+    ['compile', 'Compile', 'Click Compile on every non-Temp section'],
+    ['exportpdf', 'Export PDF', 'Export > Start Export, then Download PDF (OFF by default - Export gives the session new ids and marks it exported)'],
+    ['exportdrive', 'Export + Drive', 'Export > Export and Send to Drive (OFF by default)']
   ];
   const EXPORT_STEPS = ['exportpdf', 'exportdrive']; // never ticked by default / by the "all" link
   R('#chks').innerHTML = STEPS.map(([k, t, d]) => '<label class="chk" title="' + d + '"><input type="checkbox" id="st_' + k + '"' + (k.startsWith('export') ? '' : ' checked') + '>' + t + '</label>').join('');
   const selSteps = () => STEPS.map(x => x[0]).filter(k => R('#st_' + k).checked);
-  const openDD = new Set(); // which dropdowns the user opened (kept when the list is redrawn)
-  R('#need').addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.k) { if (d.open) openDD.add(d.dataset.k); else openDD.delete(d.dataset.k); } }, true);
   const renderNeed = () => {
-    const on = selSteps();
     root.querySelectorAll('.chk').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
-    try { localStorage.setItem('nsb:steps', JSON.stringify(on)); } catch (e) {}
-    const dd = (key, title, items) => '<details data-k="' + key + '"' + (openDD.has(key) ? ' open' : '') + '><summary>' + title + '</summary><ul>' + items.map(x => '<li>' + x + '</li>').join('') + '</ul></details>';
-    R('#need').innerHTML = !on.length ? 'Tick at least one step.' :
-      '<details data-k="_all"' + (openDD.has('_all') ? ' open' : '') + '><summary>What must be ready (' + on.length + ' step' + (on.length > 1 ? 's' : '') + ')</summary>' +
-      dd('_always', 'Always', ALWAYS) +
-      on.map(k => { const z = STEPS.find(y => y[0] === k); return dd(k, z[1], z[3]); }).join('') +
-      (on.length < STEPS.length ? '<b>Steps you leave out are assumed to be done already.</b>' : '') + '</details>';
+    try { localStorage.setItem('nsb:steps', JSON.stringify(selSteps())); } catch (e) {}
   };
-  try { const sv = JSON.parse(localStorage.getItem('nsb:steps') || 'null'); if (Array.isArray(sv)) STEPS.forEach(([k]) => R('#st_' + k).checked = sv.includes(k)); } catch (e) {}
+  try { let sv = JSON.parse(localStorage.getItem('nsb:steps') || 'null'); if (Array.isArray(sv) && sv.includes('sections')) sv = sv.filter(k => k !== 'sections').concat(['newsections', 'oldsections']); if (Array.isArray(sv)) STEPS.forEach(([k]) => R('#st_' + k).checked = sv.includes(k)); } catch (e) {}
   R('#chks').addEventListener('change', renderNeed);
   R('#sall').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = !EXPORT_STEPS.includes(k)); renderNeed(); };
   R('#snone').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = false); renderNeed(); };
@@ -1335,7 +1318,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
   const qmsReadyOrThrow = async () => { const p = await bridge('ping', {}, 2500); if (!p.qmsReady) throw new Error(p.qms ? 'the QMS tab is open but has not loaded yet - wait for its table, then run again' : 'open https://qms.nagwa.com/sections in another tab (signed in) and keep it open, then run again'); };
   /** creates the sections that have a name but no id (grade / term / subject come from the session itself); an Arabic section is linked to the English one in the same position */
-  async function createNewSections(cfg, lang, rows) {
+  async function createNewSections(cfg, lang, rows, noCreate) {
     const titles = cfg.newTitles, key = 'nsb:newsec:' + cfg.metasession + ':' + lang, L = lang === 'AR' ? 'Ar' : 'En';
     // QMS is contacted ONLY to create a section that does not exist yet - ids already in the sheet are trusted (no title checks)
     let saved = lsGet(key, null); if (!saved || JSON.stringify(saved.titles) !== JSON.stringify(titles)) saved = { titles, ids: [] };
@@ -1345,6 +1328,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
         saved.ids = cfg.created.slice(); lsSet(key, saved); log('  ✓ "New ' + L + ' Section ids {created by script}" used (no call to QMS)');
       } else throw new Error('"New ' + L + ' Section ids {created by script}" has ids this tool did not create for these names (the tool made ' + (saved.ids.length || 0) + ', the row has ' + cfg.created.length + ') - clear that row, or put the ids in "New ' + L + ' Sections" if the sections already exist');
     }
+    if (saved.ids.length < titles.length && noCreate) throw new Error('the new sections have no id yet and the "New Sections" step is not ticked - tick it (it creates them in QMS)');
     if (saved.ids.length < titles.length) {
       if (W.__nsbMaking) throw new Error('sections are already being created by another run on this page - wait for it'); W.__nsbMaking = true;
       try {
@@ -1654,34 +1638,41 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const want = new Set(opts.steps || STEPS.map(x => x[0]).filter(k => !EXPORT_STEPS.includes(k))), has = k => want.has(k);
     log('steps: ' + (STEPS.filter(x => has(x[0])).map(x => x[1]).join(' → ') || 'none') + (want.size < STEPS.length ? '   (the steps left out are assumed to be done already)' : ''));
 
-    if (cfg.fromDeck) { ui.stage('sections'); log('new sections: ' + cfg.newTitles.map((t, i) => (cfg.newIdx[i] + 1) + '="' + t + '"').join(' · ')); await createNewSections(cfg, lang, rows); }
+    if (cfg.fromDeck) { ui.stage('sections'); log('new sections: ' + cfg.newTitles.map((t, i) => (cfg.newIdx[i] + 1) + '="' + t + '"').join(' · ')); await createNewSections(cfg, lang, rows, !has('newsections')); }
     { const bad = []; q.rows.forEach(r => { const m = /^NEW#(\d+)$/.exec(r.section); if (!m) return; const id = cfg.sections[+m[1] - 1]; if (!id || /^NEW#/.test(id)) bad.push('N' + m[1]); else r.section = id; }); // CSV placeholders N1.. -> the real section ids
       if (bad.length) throw new Error('the CSV uses ' + [...new Set(bad)].join(', ') + ' but the sheet has no such section (or it was not created)'); if (q.rows.length) log('  CSV placeholders N1.. replaced by the real section ids'); }
 
-    // 2) sections + types
+    // 2) sections + types: "New Sections" (QMS-created or with an id; + the Exam section) and "Old Sections (Temp)" are separate steps
     const typeMap = {}; if (cfg.kind === 'regular') cfg.sections.forEach(i => typeMap[i] = 'regular'); else { cfg.sections.forEach(i => typeMap[i] = 'revision'); if (cfg.temp) typeMap[cfg.temp] = 'revision'; } cfg.oldSections.forEach(i => typeMap[i] = 'temp');
+    const newIds = Object.keys(typeMap).filter(i => typeMap[i] !== 'temp'), oldIds = Object.keys(typeMap).filter(i => typeMap[i] === 'temp');
     let added = 0, present = 0;
-    if (has('sections')) {
-    ui.stage('sections');
-    for (const id of Object.keys(typeMap)) { if (await addSection(id)) added++; else present++; }
-    log('sections: ' + present + ' already in the session, ' + added + ' added');
-    const wrong = Object.entries(typeMap).filter(([id, t]) => !cardSelect(id) || cardSelect(id).value !== t).length;
-    await ensureTypes(typeMap);
-    log(wrong ? '  ✓ ' + wrong + ' section type(s) fixed' : '  ✓ all section types already correct');
-    if ((added || wrong) && !opts.resume) {
-      saveResume({ rows, langs: opts.langsLeft || [lang], steps: opts.steps });
-      log('  ↻ refreshing the site so the changes are saved...'); await sleep(800);
-      location.reload(); await sleep(60000); throw new Error('the page did not reload');
+    if (has('newsections') || has('oldsections')) {
+      ui.stage('sections');
+      const pick = []; if (has('newsections')) pick.push(['new sections', newIds]); if (has('oldsections')) pick.push(['old sections (Temp)', oldIds]);
+      const selMap = {};
+      for (const [label, ids] of pick) {
+        let a0 = 0, p0 = 0; for (const id of ids) { selMap[id] = typeMap[id]; if (await addSection(id)) a0++; else p0++; }
+        log(label + ': ' + p0 + ' already in the session, ' + a0 + ' added'); added += a0; present += p0;
+      }
+      const wrong = Object.entries(selMap).filter(([id, t]) => !cardSelect(id) || cardSelect(id).value !== t).length;
+      await ensureTypes(selMap);
+      log(wrong ? '  ✓ ' + wrong + ' section type(s) fixed' : '  ✓ all section types already correct');
+      if ((added || wrong) && !opts.resume) {
+        saveResume({ rows, langs: opts.langsLeft || [lang], steps: opts.steps });
+        log('  ↻ refreshing the site so the changes are saved...'); await sleep(800);
+        location.reload(); await sleep(60000); throw new Error('the page did not reload');
+      }
     }
-    } else {
-      log('sections: not selected - skipped');
+    { // sections of a group that is NOT ticked must already be in the session when a later step needs them
       const need = new Set();
       if (has('slides')) cfg.sections.forEach(i => need.add(i));
       if (has('refresh') || has('import') || has('compile')) [...cfg.sections, cfg.temp].filter(Boolean).forEach(i => need.add(i));
       if (has('exam') && cfg.temp) need.add(cfg.temp);
       if (has('import')) q.rows.forEach(r => need.add(r.section));
-      const miss = [...need].filter(id => !cardSelect(id));
-      if (miss.length) throw new Error('these sections are not in the session: ' + miss.join(', ') + ' - tick the "Sections" step too');
+      const skipped = new Set([...(has('newsections') ? [] : newIds), ...(has('oldsections') ? [] : oldIds)]);
+      const miss = [...need].filter(id => skipped.has(id) && !cardSelect(id));
+      if (!has('newsections') && !has('oldsections')) log('sections: steps "New Sections" and "Old Sections (Temp)" not selected - skipped');
+      if (miss.length) throw new Error('these sections are not in the session: ' + miss.join(', ') + ' - tick "New Sections" / "Old Sections (Temp)"');
     }
 
     // 3) slides: every old session is opened and checked right before anything is moved from it
