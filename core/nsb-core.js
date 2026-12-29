@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.29
+// NSB-CORE-VERSION 6.30
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.29';
+const NSB_VERSION = '6.30';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -856,7 +856,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       <div class="chks" id="chks"></div>
       <div class="row" style="margin-top:6px;align-items:center"><span class="hint" style="white-space:nowrap">New Questions from</span><select id="nqsrc" style="flex:1;min-width:0;padding:5px 6px;border-radius:8px;border:1.5px solid #e5e7eb;font-size:12px"><option value="slides">Google Slides</option><option value="file">Questions file</option></select><button class="b ghost" id="qfile" title="Upload the questions .txt file (after_slide: lines, then the questions - English part, @ar, Arabic part - separated by ---)">File…</button></div>
       <div class="hint" id="qfhint"></div>
-      <label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:4px" title="ON: a new question goes right after its slide, before the questions that are already there. OFF: it goes after those questions"><input type="checkbox" id="nqfirst" style="width:13px;height:13px;min-width:0;padding:0;margin:0">New questions right after the slide (before the ones already there)</label></div>
+      <label class="chk" id="nqfirstl" style="margin-top:6px;font-weight:500;line-height:1.35;align-items:flex-start" title="ON: a new question goes right after its slide, before the questions that are already there. OFF: it goes after those questions"><input type="checkbox" id="nqfirst" style="margin-top:2px">New questions right after the slide (before the ones already there)</label></div>
     <div class="sec"><div class="lbl">Run</div><div class="grid">
       <button class="b dry" id="dry">Dry run</button><button class="b en" id="en">EN</button><button class="b ar" id="ar">AR</button>
       <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button>
@@ -900,7 +900,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   const qfHint = () => { const f = qFileGet(), src = nqSource(); R('#nqsrc').value = src; R('#qfile').style.display = src === 'file' ? '' : 'none'; R('#qfhint').textContent = src === 'file' ? (f ? 'File: ' + f.name + ' (' + f.text.split('\n').length + ' lines) - used for EN and AR, in every session of the queue' : 'No file yet - press "File…"') : 'Question slides ({question en} / {question ar}) are read from the Google Slides deck.'; };
   R('#nqsrc').onchange = () => { try { localStorage.setItem('nsb:nqsrc', R('#nqsrc').value); } catch (e) {} qfHint(); };
   R('#qfile').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,text/plain'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const text = await f.text(); const r = NS_DECK.fileQuestions(text, 'en'); lsSet('nsb:qfile', { name: f.name, text }); qfHint(); log('questions file ' + f.name + ': ' + r.total + ' question(s) in ' + r.groups.length + ' place(s)' + (r.errors.length ? ' - ✗ ' + r.errors.join(' | ') : '')); }; inp.click(); };
-  qfHint(); R('#nqfirst').checked = (() => { try { return localStorage.getItem('nsb:nqfirst') !== '0'; } catch (e) { return true; } })(); R('#nqfirst').onchange = () => { try { localStorage.setItem('nsb:nqfirst', R('#nqfirst').checked ? '1' : '0'); } catch (e) {} };
+  qfHint(); R('#nqfirst').checked = (() => { try { return localStorage.getItem('nsb:nqfirst') !== '0'; } catch (e) { return true; } })(); const nqfSync = () => R('#nqfirstl').classList.toggle('on', R('#nqfirst').checked); nqfSync(); R('#nqfirst').onchange = () => { try { localStorage.setItem('nsb:nqfirst', R('#nqfirst').checked ? '1' : '0'); } catch (e) {} nqfSync(); };
   R('#sall').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = !EXPORT_STEPS.includes(k)); renderNeed(); };
   R('#snone').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = false); renderNeed(); };
   renderNeed();
