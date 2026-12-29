@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.28
+// NSB-CORE-VERSION 6.29
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.28';
+const NSB_VERSION = '6.29';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -473,19 +473,30 @@ var NS_DECK = (() => {
     const lines = []; for (const e of els) for (const p of e.paras) for (const t of String(p.text).replace(/\u000b/g, '\n').split('\n')) lines.push(t);
     return fixQuestionLines(lines);
   }
-  /** after_slide value of a questions FILE: "1.0" / "1.end" = start / end of new section 1, "x(I{n})" / "x(R{n})" = after that old slide */
-  function parseQAfter(spec) {
-    const sp = String(spec || '').trim().toLowerCase(); let m;
-    if ((m = /^(\d+)\s*\.\s*(0|start|end|last)$/.exec(sp))) return { kind: /^(0|start)$/.test(m[2]) ? 'start' : 'end', sec: +m[1] };
+  /** after_slide value: "3" / "slide 3" = after slide 3 of the session (new or old, any kind) | "s2.3" = after slide 3 of section 2 | "0" / "end" = start / end of the section
+   *  (the section number can be written: "1.0", "1.end", "s1.0", "s1.end") | legacy for new deck slides only: "1(I{2})" = after old slide 2 of old session 1 */
+  function parseAfter(spec) {
+    const sp = String(spec || '').trim().toLowerCase().replace(/^(?:slide|item)\s*/, ''); let m;
+    if (sp === '' || /^(end|last)$/.test(sp)) return { kind: 'end' };
+    if (sp === '0' || sp === 'start') return { kind: 'start' };
+    if ((m = /^(\d+)$/.exec(sp))) return { kind: 'n', n: +m[1] };
+    if ((m = /^s\s*(\d+)\s*\.\s*(\d+)$/.exec(sp))) return +m[2] ? { kind: 'sn', sec: +m[1], n: +m[2] } : { kind: 'start', sec: +m[1] };
+    if ((m = /^s?\s*(\d+)\s*\.\s*(0|start|end|last)$/.exec(sp))) return { kind: /^(0|start)$/.test(m[2]) ? 'start' : 'end', sec: +m[1] };
     if ((m = /^(\d+)\s*\(?\s*([ir])\s*[{\[]\s*(\d+)\s*[}\]]\s*\)?$/.exec(sp))) return { kind: 'slide', x: +m[1], k: m[2].toUpperCase(), n: +m[3] };
     return null;
   }
+  const afterLabel = a => !a ? 'end of the section' : a.kind === 'n' ? 'slide ' + a.n : a.kind === 'sn' ? 'slide ' + a.n + ' of section ' + a.sec : a.kind === 'start' ? 'start of ' + (a.sec ? 'section ' + a.sec : 'the section') : a.kind === 'slide' ? 'old slide ' + a.x + '(' + a.k + '{' + a.n + '})' : 'end of ' + (a.sec ? 'section ' + a.sec : 'the section');
   /** a questions .txt file (English part, "@ar", Arabic part; questions separated by ---; "after_slide: x" lines start a group) -> { groups:[{after, items:[{n, markup}]}], errors, warnings } for one language */
   function fileQuestions(text, lang) {
     const errors = [], warnings = [], groups = []; let g = null, stray = false, n = 0;
     for (const ln of String(text || '').replace(/\r/g, '').split('\n')) {
       const m = /^\s*after[_ ]?slide\s*:\s*(.*)$/i.exec(ln);
-      if (m) { const after = parseQAfter(m[1]); if (!after) errors.push('cannot read "after_slide: ' + m[1].trim() + '" (use 1.0 / 1.end = start / end of new section 1, or 1(I{2}) / 1(R{1}) = after an old slide)'); g = { spec: m[1].trim(), after, raw: [] }; groups.push(g); }
+      if (m) {
+        const sp = m[1].trim(), after = parseAfter(sp); let bad = '';
+        if (!after) bad = 'cannot read "after_slide: ' + sp + '" (use a slide number 3, a section slide s2.3, or 1.0 / 1.end = start / end of section 1)';
+        else if (after.kind === 'slide') bad = '"after_slide: ' + sp + '" - the old-slide form is not used for questions: write the slide number (3) or s2.3';
+        else if ((after.kind === 'start' || after.kind === 'end') && !after.sec) bad = '"after_slide: ' + sp + '" - write the section too: 1.0 / 1.end';
+        if (bad) errors.push(bad); g = { spec: sp, after: bad ? null : after, raw: [] }; groups.push(g); }
       else if (g) g.raw.push(ln); else if (ln.trim() && !/^\s*#/.test(ln) && !stray) { stray = true; errors.push('the file must start with an "after_slide:" line (text found before it)'); }
     }
     const out = [];
@@ -541,9 +552,8 @@ var NS_DECK = (() => {
       cur.cnt = cur.cnt || { en: 0, ar: 0 }; if (slideLang) cur.cnt[slideLang]++; else { cur.cnt.en++; cur.cnt.ar++; }
       // after_slide (written on the EN slide only; its AR partner follows the same place): 0 = start of the section, end = end (default), x(I{n}) / x(R{n}) = after slide n of old session x
       const afEl = sl.elements.find(e => e.type === 'after'); let after;
-      if (afEl) { const sp = afEl.spec.toLowerCase(), mm = /^(\d+)\s*\(?\s*([ir])\s*[{\[]\s*(\d+)\s*[}\]]\s*\)?$/.exec(sp);
-        after = /^0$/.test(sp) ? { kind: 'start' } : /^(end|last)?$/.test(sp) ? { kind: 'end' } : mm ? { kind: 'slide', x: +mm[1], k: mm[2].toUpperCase(), n: +mm[3] } : undefined;
-        if (!after) errors.push('slide ' + sl.n + ': cannot read "after_slide: ' + afEl.spec + '" (use 0, end, or e.g. 1(I{2}) / 1(R{1}))'); }
+      if (afEl) { after = parseAfter(afEl.spec) || undefined;
+        if (!after) errors.push('slide ' + sl.n + ': cannot read "after_slide: ' + afEl.spec + '" (use 0, end, a slide number 3, or s2.3 = slide 3 of section 2)'); }
       else if (slideLang === 'ar') after = cur.lastAfter;
       if (slideLang !== 'ar') cur.lastAfter = after;
       if (cur.recap && after && after.kind !== 'end') { warnings.push('slide ' + sl.n + ': after_slide is ignored inside Recap'); after = undefined; }
@@ -551,6 +561,7 @@ var NS_DECK = (() => {
         const qels = content.filter(e => e.type === 'text').filter(e => { const l = (e.words || []).includes('both') ? 'both' : (e.tagged && e.lang !== 'both') ? e.lang : (slideLang || e.lang); return l === lang || l === 'both'; });
         if (qels.length) {
           if (cur.recap) warnings.push('slide ' + sl.n + ': a question slide inside Recap is ignored');
+          else if (after && after.kind === 'slide') errors.push('slide ' + sl.n + ': the old-slide form 1(I{2}) is not used for questions - write the slide number (3) or s2.3');
           else { const mk = questionMarkup(qels); if (!/^\s*type\s*:/mi.test(mk)) errors.push('slide ' + sl.n + ': a {question} slide must have a "type: mcq" (or frq...) line'); else (cur.questions = cur.questions || []).push({ n: sl.n, markup: mk, after }); }
         }
         continue;
@@ -731,7 +742,7 @@ var NS_DECK = (() => {
     }).join('\n\n\\vspace*{20pt}\n\n');
   }
   const unsupported = blocks => []; // every block type is built now (images as placeholders)
-  return { xml, slideElements, deckFromFiles, sectionsFor, fileQuestions, parseQAfter, toBlocks, htmlToTex, blocksToTex, slideTex, slideCanvas, layoutTex, unsupported, proposeLayout, validLayout, blockLabel, isColumnLayout, singleColumn, sameShape, clone };
+  return { xml, slideElements, deckFromFiles, sectionsFor, fileQuestions, parseAfter, afterLabel, toBlocks, htmlToTex, blocksToTex, slideTex, slideCanvas, layoutTex, unsupported, proposeLayout, validLayout, blockLabel, isColumnLayout, singleColumn, sameShape, clone };
 })();
 
 if (typeof document === 'undefined') { module.exports = Object.assign(NS_PURE, { DECK: NS_DECK }); }
@@ -844,7 +855,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     <div class="sec"><div class="qh"><span class="lbl">Steps to run</span><span class="hint"><a id="sall">all</a> · <a id="snone">none</a></span></div>
       <div class="chks" id="chks"></div>
       <div class="row" style="margin-top:6px;align-items:center"><span class="hint" style="white-space:nowrap">New Questions from</span><select id="nqsrc" style="flex:1;min-width:0;padding:5px 6px;border-radius:8px;border:1.5px solid #e5e7eb;font-size:12px"><option value="slides">Google Slides</option><option value="file">Questions file</option></select><button class="b ghost" id="qfile" title="Upload the questions .txt file (after_slide: lines, then the questions - English part, @ar, Arabic part - separated by ---)">File…</button></div>
-      <div class="hint" id="qfhint"></div></div>
+      <div class="hint" id="qfhint"></div>
+      <label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:4px" title="ON: a new question goes right after its slide, before the questions that are already there. OFF: it goes after those questions"><input type="checkbox" id="nqfirst" style="width:13px;height:13px;min-width:0;padding:0;margin:0">New questions right after the slide (before the ones already there)</label></div>
     <div class="sec"><div class="lbl">Run</div><div class="grid">
       <button class="b dry" id="dry">Dry run</button><button class="b en" id="en">EN</button><button class="b ar" id="ar">AR</button>
       <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button>
@@ -888,7 +900,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   const qfHint = () => { const f = qFileGet(), src = nqSource(); R('#nqsrc').value = src; R('#qfile').style.display = src === 'file' ? '' : 'none'; R('#qfhint').textContent = src === 'file' ? (f ? 'File: ' + f.name + ' (' + f.text.split('\n').length + ' lines) - used for EN and AR, in every session of the queue' : 'No file yet - press "File…"') : 'Question slides ({question en} / {question ar}) are read from the Google Slides deck.'; };
   R('#nqsrc').onchange = () => { try { localStorage.setItem('nsb:nqsrc', R('#nqsrc').value); } catch (e) {} qfHint(); };
   R('#qfile').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,text/plain'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const text = await f.text(); const r = NS_DECK.fileQuestions(text, 'en'); lsSet('nsb:qfile', { name: f.name, text }); qfHint(); log('questions file ' + f.name + ': ' + r.total + ' question(s) in ' + r.groups.length + ' place(s)' + (r.errors.length ? ' - ✗ ' + r.errors.join(' | ') : '')); }; inp.click(); };
-  qfHint();
+  qfHint(); R('#nqfirst').checked = (() => { try { return localStorage.getItem('nsb:nqfirst') !== '0'; } catch (e) { return true; } })(); R('#nqfirst').onchange = () => { try { localStorage.setItem('nsb:nqfirst', R('#nqfirst').checked ? '1' : '0'); } catch (e) {} };
   R('#sall').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = !EXPORT_STEPS.includes(k)); renderNeed(); };
   R('#snone').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = false); renderNeed(); };
   renderNeed();
@@ -1388,7 +1400,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     try {
       plan.sections.slice().sort((a, b) => a.idx - b.idx).forEach(sec => {
         log((sec.recap ? '  Recap (the new session Recap part)' : '  Section ' + sec.idx + (sec.title ? ' "' + sec.title + '"' : '')) + ': ' + sec.slides.length + ' slide(s)' + ((sec.questions || []).length ? ' + ' + sec.questions.length + ' question slide(s)' : ''));
-        (sec.questions || []).forEach(q => { const a = q.after || { kind: 'end' }; log('    question slide ' + q.n + ' - after ' + (a.kind === 'start' ? '0 (start of the section)' : a.kind === 'slide' ? a.x + '(' + a.k + '{' + a.n + '})' : 'end of the section') + ' - ' + q.markup.split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 90)); });
+        (sec.questions || []).forEach(q => { const a = q.after || { kind: 'end' }; log('    question slide ' + q.n + ' - after ' + NS_DECK.afterLabel(a) + ' - ' + q.markup.split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 90)); });
         sec.slides.forEach(sl => {
           const lay = NS_DECK.proposeLayout(sl.blocks), rows = lay.rows.map(r => '[' + r.cells.map(c => c == null ? '·' : (c + 1)).join(' | ') + ']').join(' ');
           log('    slide ' + sl.n + ' - ' + sl.blocks.length + ' block(s), layout ' + (NS_DECK.singleColumn && lay.rows.every(r => r.cols === 1) ? 'single column' : rows));
@@ -1564,17 +1576,14 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     try { await placeDeckSlides(cfg, jobs, done); } catch (e) { if (e.message === 'STOPPED') throw e; log('  ⚠ could not place the slides by after_slide: ' + e.message + ' (they stay at the end of their section)'); }
     return n;
   }
-  /** old-session slide ids behind "x(I{n})" / "x(R{n})" after_slide values (opens each old session once) */
-  async function anchorIds(cfg, afters) {
-    const anchors = {};
-    for (const a of [...new Set(afters.filter(a => a && a.kind === 'slide').map(a => a.x + '|' + a.k + a.n))]) {
-      const [x, kn] = a.split('|'), old = cfg.oldMeta[+x - 1];
-      if (!old) { log('  ⚠ after_slide ' + x + '(' + kn + '): there is no old metasession #' + x); continue; }
-      try { await openSource(old); await waitFor(() => groups().length, 20000, 'source groups'); const r = resolveCards(kn[0] === 'R' ? { R: [+kn.slice(1)] } : { I: [+kn.slice(1)] }); if (r.picks[0]) anchors[a] = r.picks[0].id; else log('  ⚠ after_slide ' + x + '(' + kn + '): that slide is not in the old session'); }
-      catch (e) { if (e.message === 'STOPPED') throw e; log('  ⚠ after_slide ' + x + '(' + kn + '): ' + e.message); }
-    }
-    return anchors;
+  /** slide id behind after = { kind:'n', n } (n-th slide of the session, new or old, lesson sections only) or { kind:'sn', sec, n } (n-th slide of section sec) in the session JSON */
+  function slideAnchor(S1, a) {
+    const items = S1.items || [];
+    if (a.kind === 'n') { const l = items.filter(i => i.kind === 'slide' && i.sectionId); return l[a.n - 1] ? l[a.n - 1].slideId : null; }
+    const sid = ((S1.sections || [])[a.sec - 1] || {}).sectionId; if (!sid) return null;
+    const l = items.filter(i => i.kind === 'slide' && String(i.sectionId) === String(sid)); return l[a.n - 1] ? l[a.n - 1].slideId : null;
   }
+  const nqFirst = () => { try { return localStorage.getItem('nsb:nqfirst') !== '0'; } catch (e) { return true; } };
   const hash32 = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return String(h >>> 0); };
   const nonSlides = S => (S.items || []).filter(i => i.kind !== 'slide').length;
   /** opens the tool's "Add question" dialog at a gap, pastes the markup (several questions = separated by ---), clicks "Add to session" */
@@ -1599,21 +1608,23 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
   /** "New Questions": jobs = [{ sid (new section id or null), idx (its number, for the log), q: { n, markup, after } }]; every group of jobs at the same place is added with ONE "Add question" dialog */
   async function addQuestionJobs(cfg, jobs, lang) {
-    const anchors = await anchorIds(cfg, jobs.map(j => j.q.after));
     await openTab('Build Session'); await sleep(800); await waitSaved();
-    const S1 = await getSessionJson(cfg.metasession), items = S1.items || [], refs = S1.slideRefs || {};
+    const S1 = await getSessionJson(cfg.metasession), items = S1.items || [], first = nqFirst();
     const gapOf = it => [it.slideId, it.questionId, it.itemId, it.id].filter(Boolean).map(x => 'after-' + x).find(g => tid('add-question-gap-' + g));
     const groupsQ = new Map();
     for (const j of jobs) {
       const a = j.q.after || { kind: 'end' }; let gap = null, how = '', sid = j.sid;
-      if (a.kind === 'start') { gap = 'start-' + sid; how = 'start of section ' + j.idx; }
-      else if (a.kind === 'slide') {
-        const src = anchors[a.x + '|' + a.k + a.n], old = cfg.oldMeta[a.x - 1];
-        const it = src && items.find(i => i.kind === 'slide' && (refs[i.slideId] || {}).sourceSlideId === src && (refs[i.slideId] || {}).sourceSessionId === old);
-        if (it && gapOf(it)) { gap = gapOf(it); how = 'after ' + a.x + '(' + a.k + '{' + a.n + '})'; sid = it.sectionId || sid; }
-        else if (!sid) { log('  ⚠ question ' + j.q.n + ': the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - skipped (run Old Slides first)'); continue; }
-        else log('  ⚠ question slide ' + j.q.n + ': the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - it goes to the end of section ' + j.idx);
-      }
+      // right after the slide (before the questions already there) or after those questions
+      const gapAfter = idx => { let k = idx; if (!first) while (items[k + 1] && items[k + 1].kind !== 'slide' && items[k + 1].sectionId === items[idx].sectionId) k++; return gapOf(items[k]) || gapOf(items[idx]); };
+      if (a.kind === 'start') {
+        const inSec = items.filter(i => i.sectionId === sid); const lead = []; for (const it of inSec) { if (it.kind === 'slide') break; lead.push(it); }
+        gap = !first && lead.length ? gapOf(lead[lead.length - 1]) : 'start-' + sid; how = 'start of section ' + j.idx;
+      } else if (a.kind === 'n' || a.kind === 'sn') {
+        const aid = slideAnchor(S1, a), ai = aid ? items.findIndex(i => i.kind === 'slide' && i.slideId === aid) : -1, g0 = ai >= 0 ? gapAfter(ai) : null;
+        if (g0) { gap = g0; sid = items[ai].sectionId || sid; how = 'after ' + NS_DECK.afterLabel(a); }
+        else if (!sid) { log('  ⚠ question ' + j.q.n + ': there is no ' + NS_DECK.afterLabel(a) + ' in the session - skipped'); continue; }
+        else log('  ⚠ question ' + j.q.n + ': there is no ' + NS_DECK.afterLabel(a) + ' in the session - it goes to the end of section ' + j.idx);
+      } else if (a.kind === 'slide') { log('  ⚠ question ' + j.q.n + ': the old-slide form is not used for questions - skipped'); continue; }
       if (!gap) { const inSec = items.filter(i => i.sectionId === sid); for (let k = inSec.length - 1; k >= 0 && !gap; k--) gap = gapOf(inSec[k]); how = how || 'end of section ' + j.idx; if (!gap) { gap = 'start-' + sid; how = 'section ' + j.idx + ' (empty)'; } }
       const G = groupsQ.get(gap) || { gap, how, marks: [], ns: [] }; G.marks.push(j.q.markup); G.ns.push(j.q.n); groupsQ.set(gap, G);
     }
@@ -1652,8 +1663,8 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     r.warnings.forEach(w => log('  ⚠ ' + w)); if (r.errors.length) { r.errors.forEach(e => log('  ✗ ' + e)); throw new Error('the questions file has ' + r.errors.length + ' problem(s) - fix it and upload again'); }
     const jobs = []; let bad = 0;
     for (const g of r.groups) {
-      let sid = null; if (g.after.kind !== 'slide') { sid = cfg.sections[g.after.sec - 1]; if (!sid) { log('  ✗ after_slide: ' + g.spec + ' - the sheet has no new section ' + g.after.sec); bad++; continue; } }
-      g.items.forEach(it => jobs.push({ sid, idx: g.after.sec || '?', q: { n: it.n, markup: it.markup, after: g.after } }));
+      let sid = null; if (g.after.kind === 'start' || g.after.kind === 'end') { sid = cfg.sections[g.after.sec - 1]; if (!sid) { log('  ✗ after_slide: ' + g.spec + ' - the sheet has no new section ' + g.after.sec); bad++; continue; } }
+      g.items.forEach(it => jobs.push({ sid, idx: g.after.sec || '', q: { n: it.n, markup: it.markup, after: g.after } }));
     }
     if (bad) throw new Error('some after_slide values point to a section that is not in the sheet');
     if (!jobs.length) { log('new questions: the file has no questions for ' + lang); return 0; }
@@ -1673,13 +1684,16 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     }
     await waitSaved();
     const S1 = await getSessionJson(cfg.metasession), items = (S1.items || []).slice(), refs = S1.slideRefs || {}, last = {}; let moved = 0;
-    const before = items.map(i => i.slideId).join();
+    const before = items.map(i => i.slideId).join(), anchN = {}; // slide numbers are read from the order the session has NOW (before anything is moved)
+    wanted.forEach(j => { const a = j.sl.after; if (a.kind === 'n' || a.kind === 'sn') anchN[j.key] = slideAnchor(S1, a); });
     for (const j of wanted) {
       const id = done[j.key], from = items.findIndex(i => i.kind === 'slide' && i.slideId === id); if (from < 0) { log('  ⚠ slide ' + id + ' is not in the session'); continue; }
-      const a = j.sl.after, ak = a.kind === 'start' ? 'start|' + j.sid : a.x + '|' + a.k + a.n;
+      const a = j.sl.after, ak = a.kind === 'start' ? 'start|' + j.sid : a.kind === 'n' ? 'n' + a.n : a.kind === 'sn' ? 's' + a.sec + '.' + a.n : a.x + '|' + a.k + a.n;
       const [it] = items.splice(from, 1); let at = -1;
       if (last[ak]) { const li = items.findIndex(i => i.kind === 'slide' && i.slideId === last[ak]); if (li >= 0) at = li + 1; }
       else if (a.kind === 'start') { const f = items.findIndex(i => i.sectionId === j.sid); at = f < 0 ? -1 : f; }
+      else if (a.kind === 'n' || a.kind === 'sn') { const aid = anchN[j.key], ai = aid && aid !== id ? items.findIndex(i => i.kind === 'slide' && i.slideId === aid) : -1;
+        if (ai < 0) log('  ⚠ there is no ' + NS_DECK.afterLabel(a) + ' in the session - slide ' + j.sl.n + ' stays at the end'); else if (items[ai].sectionId !== j.sid) log('  ⚠ ' + NS_DECK.afterLabel(a) + ' is in another section - slide ' + j.sl.n + ' stays at the end of its own'); else at = ai + 1; }
       else { const src = anchors[ak], old = cfg.oldMeta[a.x - 1]; const ai = src ? items.findIndex(i => i.kind === 'slide' && (refs[i.slideId] || {}).sourceSlideId === src && (refs[i.slideId] || {}).sourceSessionId === old) : -1;
         if (ai < 0) log('  ⚠ the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - slide ' + j.sl.n + ' stays at the end'); else if (items[ai].sectionId !== j.sid) log('  ⚠ the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is in another section - slide ' + j.sl.n + ' stays at the end of its own'); else at = ai + 1; }
       if (at < 0) { items.splice(from, 0, it); continue; }
