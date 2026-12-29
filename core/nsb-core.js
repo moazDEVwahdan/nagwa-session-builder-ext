@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.31
+// NSB-CORE-VERSION 6.32
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.31';
+const NSB_VERSION = '6.32';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -1044,7 +1044,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     if (typesOk(map)) return; // fast path: nothing to do, no waiting
     for (let round = 0; round < 5; round++) {
       for (const [id, type] of Object.entries(map)) {
-        const sel = cardSelect(id); if (!sel) throw new Error('section card ' + id + ' not found');
+        let sel = cardSelect(id); if (!sel) { log('  section ' + id + ' is not in the session yet - adding it'); await addSection(id); sel = cardSelect(id); } if (!sel) throw new Error('section card ' + id + ' not found');
         if (sel.value !== type) { setVal(sel, type); await waitSaved(); }
       }
       await waitSaved();
