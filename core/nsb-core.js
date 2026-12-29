@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.32
+// NSB-CORE-VERSION 6.33
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.32';
+const NSB_VERSION = '6.33';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -1044,7 +1044,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     if (typesOk(map)) return; // fast path: nothing to do, no waiting
     for (let round = 0; round < 5; round++) {
       for (const [id, type] of Object.entries(map)) {
-        let sel = cardSelect(id); if (!sel) { log('  section ' + id + ' is not in the session yet - adding it'); await addSection(id); sel = cardSelect(id); } if (!sel) throw new Error('section card ' + id + ' not found');
+        const sel = cardSelect(id); if (!sel) throw new Error('section card ' + id + ' is not in this session - add it (New Sections / Old Sections step) first');
         if (sel.value !== type) { setVal(sel, type); await waitSaved(); }
       }
       await waitSaved();
@@ -1885,9 +1885,11 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     if (!has('slides')) log('slides: not selected - skipped'); else if (!cfg.recap.length) log('slides: no old sessions in the sheet - nothing to move, skipped'); else {
     ui.stage('slides'); ui.progress(0, cfg.recap.length, 'Old sessions');
     if (base) log('slides (the session already has ' + base + ' item(s); slides that are already in it are skipped)'); else log('slides');
+    // only the target sections of the x>y lines need to be in the session (not the Temp old sections)
+    const slideTypes = {}; cfg.recap.forEach(m => { if (m.section !== '__recap__' && typeMap[m.section]) slideTypes[m.section] = typeMap[m.section]; });
     const tryOne = async (m, pos) => {
       log('  ' + m.old + ' -> ' + (m.section === '__recap__' ? 'Recap' : m.section) + (pos === 'begin' ? ' (beginning)' : ''));
-      await openTab('Build Session'); await ensureTypes(typeMap);
+      await openTab('Build Session'); await ensureTypes(slideTypes);
       for (let k = 1; ; k++) {
         try { await openSource(m.old); break; } catch (e) { if (e.message === 'STOPPED' || k >= 2 || /could not be opened/.test(e.message)) throw e; log('  ⚠ ' + e.message + ' - trying once more'); }
       }
