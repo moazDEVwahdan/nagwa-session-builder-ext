@@ -1,4 +1,4 @@
-// NSB-CORE-VERSION 6.27
+// NSB-CORE-VERSION 6.28
 // Loaded by the small 'Nagwa Session Builder v2' userscript (nagwa-session-builder.user.js). Do not install this file directly.
 let NSB_BR = null;
 
@@ -166,7 +166,7 @@ if (location.hostname === 'content-tools.nagwa.com') {
  * Paste in the console of https://content-tools.nagwa.com/session-authoring-tool/ or install as userscript.
  * Pure parsing helpers are at the top (testable in node); browser automation below.
  */
-const NSB_VERSION = '6.27';
+const NSB_VERSION = '6.28';
 const DECK_TEMPLATE_ID = '1DFyJ3snOEDvkjKKWN6e5zpCaAXqOtuXdmVHSVanjv_g'; // the Google Slides template (every slide case, explained in the speaker notes)
 const TEMPLATE_ID = '1uyXuIsqVMqb1fYmb_TdFAhtJ2ymKCdnr4AUsLeKHu34'; // the Google Sheet template (Drive) - the link above opens "Make a copy" of its latest version // keep in step with @version above (the panel shows it)
 var NS_PURE = (() => {
@@ -456,10 +456,10 @@ var NS_DECK = (() => {
   // ---------- grouping: a slide that holds a {section} text box starts a new section ----------
   /** -> { sections:[{title, slides:[{n, blocks}]}], errors:[], warnings:[] } for one language ('en'|'ar') */
   /** text of a question slide -> the tool's "Add questions" markup. Google Slides turns "* " / "- " into real bullets (the marker is lost) and "---" into a dash, so choices without a marker become wrong choices and a tick (✓ / ✔ / [x]) marks the right one */
-  function questionMarkup(els) {
+  function fixQuestionLines(lines) {
     const out = []; let ch = false;
-    for (const e of els) for (const p of e.paras) for (let t of String(p.text).replace(/\u000b/g, '\n').split('\n')) {
-      t = t.replace(/\s+$/, ''); if (!t.trim()) { out.push(''); continue; }
+    for (let t of lines) {
+      t = String(t).replace(/\s+$/, ''); if (!t.trim()) { out.push(''); continue; }
       if (/^\s*(?:[\u2014\u2013\u2012]+|-{2,})\s*$/.test(t)) { out.push('---'); ch = false; continue; }
       const h = /^\s*@(\w+)/.exec(t);
       if (h) ch = h[1].toLowerCase() === 'choices';
@@ -468,6 +468,41 @@ var NS_DECK = (() => {
       out.push(t);
     }
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function questionMarkup(els) {
+    const lines = []; for (const e of els) for (const p of e.paras) for (const t of String(p.text).replace(/\u000b/g, '\n').split('\n')) lines.push(t);
+    return fixQuestionLines(lines);
+  }
+  /** after_slide value of a questions FILE: "1.0" / "1.end" = start / end of new section 1, "x(I{n})" / "x(R{n})" = after that old slide */
+  function parseQAfter(spec) {
+    const sp = String(spec || '').trim().toLowerCase(); let m;
+    if ((m = /^(\d+)\s*\.\s*(0|start|end|last)$/.exec(sp))) return { kind: /^(0|start)$/.test(m[2]) ? 'start' : 'end', sec: +m[1] };
+    if ((m = /^(\d+)\s*\(?\s*([ir])\s*[{\[]\s*(\d+)\s*[}\]]\s*\)?$/.exec(sp))) return { kind: 'slide', x: +m[1], k: m[2].toUpperCase(), n: +m[3] };
+    return null;
+  }
+  /** a questions .txt file (English part, "@ar", Arabic part; questions separated by ---; "after_slide: x" lines start a group) -> { groups:[{after, items:[{n, markup}]}], errors, warnings } for one language */
+  function fileQuestions(text, lang) {
+    const errors = [], warnings = [], groups = []; let g = null, stray = false, n = 0;
+    for (const ln of String(text || '').replace(/\r/g, '').split('\n')) {
+      const m = /^\s*after[_ ]?slide\s*:\s*(.*)$/i.exec(ln);
+      if (m) { const after = parseQAfter(m[1]); if (!after) errors.push('cannot read "after_slide: ' + m[1].trim() + '" (use 1.0 / 1.end = start / end of new section 1, or 1(I{2}) / 1(R{1}) = after an old slide)'); g = { spec: m[1].trim(), after, raw: [] }; groups.push(g); }
+      else if (g) g.raw.push(ln); else if (ln.trim() && !stray) { stray = true; errors.push('the file must start with an "after_slide:" line (text found before it)'); }
+    }
+    const out = [];
+    for (const gr of groups) {
+      const items = [];
+      for (const chunk of gr.raw.join('\n').split(/^\s*(?:-{3,}|[\u2014\u2013]+)\s*$/m)) {
+        if (!chunk.trim()) continue; n++;
+        const parts = chunk.split(/^\s*@ar\s*$/im), part = lang === 'ar' ? parts[1] : parts[0];
+        if (lang === 'ar' && parts.length < 2) { warnings.push('question ' + n + ' (after_slide: ' + gr.spec + ') has no "@ar" part - skipped in Arabic'); continue; }
+        const mk = fixQuestionLines(String(part || '').split('\n'));
+        if (!/^\s*type\s*:/mi.test(mk)) { errors.push('question ' + n + ' (after_slide: ' + gr.spec + '): no "type: mcq" (or frq...) line in the ' + lang.toUpperCase() + ' part'); continue; }
+        items.push({ n: '#' + n, markup: mk });
+      }
+      if (gr.after && items.length) out.push({ after: gr.after, spec: gr.spec, items });
+      else if (gr.after && !items.length) warnings.push('after_slide: ' + gr.spec + ' has no questions under it');
+    }
+    return { groups: out, errors, warnings, total: n };
   }
   function sectionsFor(deck, lang) {
     const sections = [], errors = [], warnings = []; let cur = null, tagCount = 0;
@@ -696,7 +731,7 @@ var NS_DECK = (() => {
     }).join('\n\n\\vspace*{20pt}\n\n');
   }
   const unsupported = blocks => []; // every block type is built now (images as placeholders)
-  return { xml, slideElements, deckFromFiles, sectionsFor, toBlocks, htmlToTex, blocksToTex, slideTex, slideCanvas, layoutTex, unsupported, proposeLayout, validLayout, blockLabel, isColumnLayout, singleColumn, sameShape, clone };
+  return { xml, slideElements, deckFromFiles, sectionsFor, fileQuestions, parseQAfter, toBlocks, htmlToTex, blocksToTex, slideTex, slideCanvas, layoutTex, unsupported, proposeLayout, validLayout, blockLabel, isColumnLayout, singleColumn, sameShape, clone };
 })();
 
 if (typeof document === 'undefined') { module.exports = Object.assign(NS_PURE, { DECK: NS_DECK }); }
@@ -807,7 +842,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
       <div class="row"><button class="b ghost" id="csvEN" title="Upload the English question CSV (id, role, section, status, after slide)">EN CSV…</button><button class="b ghost" id="csvAR" title="Upload the Arabic question CSV">AR CSV…</button></div>
       <div class="hint" id="csvhint">Read from the sheet. Upload a file to use it instead of the sheet's CSV cell.</div></div>
     <div class="sec"><div class="qh"><span class="lbl">Steps to run</span><span class="hint"><a id="sall">all</a> · <a id="snone">none</a></span></div>
-      <div class="chks" id="chks"></div></div>
+      <div class="chks" id="chks"></div>
+      <div class="row" style="margin-top:6px;align-items:center"><span class="hint" style="white-space:nowrap">New Questions from</span><select id="nqsrc" style="flex:1;min-width:0;padding:5px 6px;border-radius:8px;border:1.5px solid #e5e7eb;font-size:12px"><option value="slides">Google Slides</option><option value="file">Questions file</option></select><button class="b ghost" id="qfile" title="Upload the questions .txt file (after_slide: lines, then the questions - English part, @ar, Arabic part - separated by ---)">File…</button></div>
+      <div class="hint" id="qfhint"></div></div>
     <div class="sec"><div class="lbl">Run</div><div class="grid">
       <button class="b dry" id="dry">Dry run</button><button class="b en" id="en">EN</button><button class="b ar" id="ar">AR</button>
       <button class="b both" id="both">Both</button><button class="b stop" id="stop" disabled>■ Stop</button>
@@ -848,6 +885,10 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   };
   try { let sv = JSON.parse(localStorage.getItem('nsb:steps') || 'null'); if (Array.isArray(sv) && sv.includes('sections')) sv = sv.filter(k => k !== 'sections').concat(['newsections', 'oldsections']); if (Array.isArray(sv) && sv.includes('newslides') && !sv.includes('newquestions')) sv = sv.concat(['newquestions']); if (Array.isArray(sv) && sv.includes('import') && !sv.includes('applyqc')) sv = sv.concat(['applyqc']); if (Array.isArray(sv)) STEPS.forEach(([k]) => R('#st_' + k).checked = sv.includes(k)); } catch (e) {}
   R('#chks').addEventListener('change', renderNeed);
+  const qfHint = () => { const f = qFileGet(), src = nqSource(); R('#nqsrc').value = src; R('#qfile').style.display = src === 'file' ? '' : 'none'; R('#qfhint').textContent = src === 'file' ? (f ? 'File: ' + f.name + ' (' + f.text.split('\n').length + ' lines) - used for EN and AR, in every session of the queue' : 'No file yet - press "File…"') : 'Question slides ({question en} / {question ar}) are read from the Google Slides deck.'; };
+  R('#nqsrc').onchange = () => { try { localStorage.setItem('nsb:nqsrc', R('#nqsrc').value); } catch (e) {} qfHint(); };
+  R('#qfile').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,text/plain'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const text = await f.text(); const r = NS_DECK.fileQuestions(text, 'en'); lsSet('nsb:qfile', { name: f.name, text }); qfHint(); log('questions file ' + f.name + ': ' + r.total + ' question(s) in ' + r.groups.length + ' place(s)' + (r.errors.length ? ' - ✗ ' + r.errors.join(' | ') : '')); }; inp.click(); };
+  qfHint();
   R('#sall').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = !EXPORT_STEPS.includes(k)); renderNeed(); };
   R('#snone').onclick = () => { STEPS.forEach(([k]) => R('#st_' + k).checked = false); renderNeed(); };
   renderNeed();
@@ -1327,6 +1368,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
   }
   const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const qFileGet = () => lsGet('nsb:qfile', null), nqSource = () => { try { return localStorage.getItem('nsb:nqsrc') === 'file' ? 'file' : 'slides'; } catch (e) { return 'slides'; } };
   const API = '/session-authoring-tool/api/';
   async function apiJson(path, body, ms) {
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), ms || 240000);
@@ -1543,6 +1585,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const ed = await waitFor(() => { try { const d = ifr.contentDocument, w = ifr.contentWindow, e = d && d.getElementById('questionInput-editor'); return e && w.DataTransfer && w.ClipboardEvent ? { d, w, e } : null; } catch (x) { return null; } }, 20000, 'the question editor');
     const root = () => { const b = tid('add-question-submit'); return b && (b.closest('.add-question') || b.parentElement); };
     const giveUp = async why => { try { const c = tid('add-question-cancel'); if (c) c.click(); await sleep(500); const d = $$('button').find(b => /^discard$/i.test(txt(b))); if (d) d.click(); await sleep(500); } catch (e) {} throw new Error(why); };
+    { const rs = tid('add-question-role'); if (rs && rs.value !== 'example') { rs.value = 'example'; rs.dispatchEvent(new Event('change', { bubbles: true })); } } // default role Example (a "role:" line above a question overrides it)
     await sleep(600);
     const dt = new ed.w.DataTransfer(); dt.setData('text/plain', markup); ed.e.focus(); ed.d.execCommand('selectAll'); ed.e.dispatchEvent(new ed.w.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     await sleep(1800);
@@ -1554,7 +1597,43 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     await waitFor(() => !tid('add-question-submit'), 120000, 'the dialog to close after "Add to session"');
     await sleep(800); await waitSaved();
   }
-  /** "New Questions": the deck slides tagged {question} become questions of the session (temporary questions - they are NOT sent to QMS), each after its after_slide place */
+  /** "New Questions": jobs = [{ sid (new section id or null), idx (its number, for the log), q: { n, markup, after } }]; every group of jobs at the same place is added with ONE "Add question" dialog */
+  async function addQuestionJobs(cfg, jobs, lang) {
+    const anchors = await anchorIds(cfg, jobs.map(j => j.q.after));
+    await openTab('Build Session'); await sleep(800); await waitSaved();
+    const S1 = await getSessionJson(cfg.metasession), items = S1.items || [], refs = S1.slideRefs || {};
+    const gapOf = it => [it.slideId, it.questionId, it.itemId, it.id].filter(Boolean).map(x => 'after-' + x).find(g => tid('add-question-gap-' + g));
+    const groupsQ = new Map();
+    for (const j of jobs) {
+      const a = j.q.after || { kind: 'end' }; let gap = null, how = '', sid = j.sid;
+      if (a.kind === 'start') { gap = 'start-' + sid; how = 'start of section ' + j.idx; }
+      else if (a.kind === 'slide') {
+        const src = anchors[a.x + '|' + a.k + a.n], old = cfg.oldMeta[a.x - 1];
+        const it = src && items.find(i => i.kind === 'slide' && (refs[i.slideId] || {}).sourceSlideId === src && (refs[i.slideId] || {}).sourceSessionId === old);
+        if (it && gapOf(it)) { gap = gapOf(it); how = 'after ' + a.x + '(' + a.k + '{' + a.n + '})'; sid = it.sectionId || sid; }
+        else if (!sid) { log('  ⚠ question ' + j.q.n + ': the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - skipped (run Old Slides first)'); continue; }
+        else log('  ⚠ question slide ' + j.q.n + ': the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - it goes to the end of section ' + j.idx);
+      }
+      if (!gap) { const inSec = items.filter(i => i.sectionId === sid); for (let k = inSec.length - 1; k >= 0 && !gap; k--) gap = gapOf(inSec[k]); how = how || 'end of section ' + j.idx; if (!gap) { gap = 'start-' + sid; how = 'section ' + j.idx + ' (empty)'; } }
+      const G = groupsQ.get(gap) || { gap, how, marks: [], ns: [] }; G.marks.push(j.q.markup); G.ns.push(j.q.n); groupsQ.set(gap, G);
+    }
+    if (!groupsQ.size) return 0;
+    const key = 'nsb:newq:' + cfg.metasession + ':' + lang, done = lsGet(key, {}); let added = 0, k = 0;
+    ui.progress(0, groupsQ.size, 'New questions');
+    for (const G of groupsQ.values()) {
+      const markup = G.marks.join('\n\n---\n\n'), n = G.marks.reduce((t, m) => t + (m.split(/^\s*---\s*$/m).length), 0), h = hash32(G.gap + '|' + markup);
+      const cur = nonSlides(await getSessionJson(cfg.metasession));
+      if (done[h] !== undefined && cur >= done[h]) { log('  ✓ question(s) ' + G.ns.join(',') + ' (' + G.how + '): already added - skipped'); ui.progress(++k, groupsQ.size, 'New questions'); continue; }
+      log('  question(s) ' + G.ns.join(',') + ' → ' + n + ' question(s) ' + G.how);
+      await addQuestionsAt(G.gap, markup, n);
+      const after = nonSlides(await getSessionJson(cfg.metasession));
+      if (after - cur < n) log('    ⚠ the session has ' + (after - cur) + ' new question item(s), expected ' + n + ' - check this spot'); else { added += n; done[h] = after; lsSet(key, done); log('    ✓ added'); }
+      ui.progress(++k, groupsQ.size, 'New questions');
+    }
+    log('new questions: ' + added + ' added (they are temporary questions in the session - send them to QMS from the tool when ready)');
+    return added;
+  }
+  /** questions from the deck slides tagged {question} */
   async function addDeckQuestions(cfg, plan, lang) {
     const jobs = [];
     plan.sections.forEach(sec => {
@@ -1564,36 +1643,22 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     });
     if (!jobs.length) { log('new questions: no {question} slides in the deck for ' + lang); return 0; }
     log('new questions: ' + jobs.length + ' question slide(s) in the deck');
-    const anchors = await anchorIds(cfg, jobs.map(j => j.q.after));
-    await openTab('Build Session'); await sleep(800); await waitSaved();
-    const S1 = await getSessionJson(cfg.metasession), items = S1.items || [], refs = S1.slideRefs || {};
-    const gapOf = it => [it.slideId, it.questionId, it.itemId, it.id].filter(Boolean).map(x => 'after-' + x).find(g => tid('add-question-gap-' + g));
-    const groupsQ = new Map();
-    for (const j of jobs) {
-      const a = j.q.after || { kind: 'end' }; let gap = null, how = '';
-      if (a.kind === 'start') { gap = 'start-' + j.sid; how = 'start of section ' + j.idx; }
-      else if (a.kind === 'slide') {
-        const src = anchors[a.x + '|' + a.k + a.n], old = cfg.oldMeta[a.x - 1];
-        const it = src && items.find(i => i.kind === 'slide' && (refs[i.slideId] || {}).sourceSlideId === src && (refs[i.slideId] || {}).sourceSessionId === old);
-        if (it && gapOf(it)) { gap = gapOf(it); how = 'after ' + a.x + '(' + a.k + '{' + a.n + '})'; } else log('  ⚠ question slide ' + j.q.n + ': the slide ' + a.x + '(' + a.k + '{' + a.n + '}) is not in the session - it goes to the end of section ' + j.idx);
-      }
-      if (!gap) { const inSec = items.filter(i => i.sectionId === j.sid); for (let k = inSec.length - 1; k >= 0 && !gap; k--) gap = gapOf(inSec[k]); how = how || 'end of section ' + j.idx; if (!gap) { gap = 'start-' + j.sid; how = 'section ' + j.idx + ' (empty)'; } }
-      const G = groupsQ.get(gap) || { gap, how, marks: [], ns: [] }; G.marks.push(j.q.markup); G.ns.push(j.q.n); groupsQ.set(gap, G);
+    return addQuestionJobs(cfg, jobs, lang);
+  }
+  /** questions from the uploaded questions file */
+  async function addFileQuestions(cfg, lang) {
+    const f = qFileGet(); if (!f) throw new Error('"New Questions" is set to File but no questions file is uploaded (press "File…" in the panel)');
+    const r = NS_DECK.fileQuestions(f.text, lang.toLowerCase());
+    r.warnings.forEach(w => log('  ⚠ ' + w)); if (r.errors.length) { r.errors.forEach(e => log('  ✗ ' + e)); throw new Error('the questions file has ' + r.errors.length + ' problem(s) - fix it and upload again'); }
+    const jobs = []; let bad = 0;
+    for (const g of r.groups) {
+      let sid = null; if (g.after.kind !== 'slide') { sid = cfg.sections[g.after.sec - 1]; if (!sid) { log('  ✗ after_slide: ' + g.spec + ' - the sheet has no new section ' + g.after.sec); bad++; continue; } }
+      g.items.forEach(it => jobs.push({ sid, idx: g.after.sec || '?', q: { n: it.n, markup: it.markup, after: g.after } }));
     }
-    const key = 'nsb:newq:' + cfg.metasession + ':' + lang, done = lsGet(key, {}); let added = 0, k = 0;
-    ui.progress(0, groupsQ.size, 'New questions');
-    for (const G of groupsQ.values()) {
-      const markup = G.marks.join('\n\n---\n\n'), n = G.marks.reduce((t, m) => t + (m.split(/^\s*---\s*$/m).length), 0), h = hash32(G.gap + '|' + markup);
-      const cur = nonSlides(await getSessionJson(cfg.metasession));
-      if (done[h] !== undefined && cur >= done[h]) { log('  ✓ question slide(s) ' + G.ns.join(',') + ' (' + G.how + '): already added - skipped'); ui.progress(++k, groupsQ.size, 'New questions'); continue; }
-      log('  question slide(s) ' + G.ns.join(',') + ' → ' + n + ' question(s) ' + G.how);
-      await addQuestionsAt(G.gap, markup, n);
-      const after = nonSlides(await getSessionJson(cfg.metasession));
-      if (after - cur < n) log('    ⚠ the session has ' + (after - cur) + ' new question item(s), expected ' + n + ' - check this spot'); else { added += n; done[h] = after; lsSet(key, done); log('    ✓ added'); }
-      ui.progress(++k, groupsQ.size, 'New questions');
-    }
-    log('new questions: ' + added + ' added (they are temporary questions in the session - send them to QMS from the tool when ready)');
-    return added;
+    if (bad) throw new Error('some after_slide values point to a section that is not in the sheet');
+    if (!jobs.length) { log('new questions: the file has no questions for ' + lang); return 0; }
+    log('new questions: ' + jobs.length + ' question(s) from ' + f.name);
+    return addQuestionJobs(cfg, jobs, lang);
   }
   /** after_slide: moves the deck slides that ask for a place (0 = start of the section, x(I{n}) / x(R{n}) = right after that slide taken from old session x) by saving the session order */
   async function placeDeckSlides(cfg, jobs, done) {
@@ -1705,7 +1770,7 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
 
   async function runLang(rows, lang, opts = {}) {
     if (!opts.deck) { try { opts.deck = buildConfig(rows, lang).deck || ''; } catch (e) {} }
-    const stepsNow = opts.steps || STEPS.map(x => x[0]).filter(k => !EXPORT_STEPS.includes(k)), needDeck = stepsNow.includes('newslides') || stepsNow.includes('newquestions');
+    const stepsNow = opts.steps || STEPS.map(x => x[0]).filter(k => !EXPORT_STEPS.includes(k)), needDeck = stepsNow.includes('newslides') || (stepsNow.includes('newquestions') && nqSource() === 'slides');
     const wantDeck = needDeck && !!deckLink(opts);
     if (needDeck && !wantDeck) log('new slides / new questions: no "Google Slides Link" row in the sheet - nothing from the deck');
     // the deck downloads in the background while the session is opened first (the only thing read from the sheet up front is the session id)
@@ -1749,6 +1814,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     const title = cfg.examTitle || txt(titleEl() || '').replace(/^[^:]*:\s*/, '');
 
     if (opts.dry && deckPlan) await reportDeck(deckPlan, cfg);
+    if (opts.dry && (opts.steps || ['newquestions']).includes('newquestions') && nqSource() === 'file') {
+      const f = qFileGet(); if (!f) log('new questions (file): no file uploaded'); else { const r = NS_DECK.fileQuestions(f.text, lang.toLowerCase()); log('new questions (file ' + f.name + ', ' + lang + '): ' + r.groups.reduce((t, g) => t + g.items.length, 0) + ' question(s) in ' + r.groups.length + ' place(s)'); r.groups.forEach(g => log('    after_slide: ' + g.spec + ' → ' + g.items.length + ' question(s): ' + g.items.map(i => i.markup.split('\n')[0]).join(', '))); r.warnings.forEach(w => log('  ⚠ ' + w)); r.errors.forEach(e => log('  ✗ ' + e)); }
+    }
     if (opts.dry) {
       log('check old sessions (read-only)');
       const pf = await preflight(cfg);
@@ -1840,9 +1908,9 @@ button.b:disabled{opacity:.4;cursor:not-allowed}
     }
 
     // 3c) new questions from the deck ({question} slides): added through the tool's own "Add question" dialog
-    if (deckPlan && has('newquestions')) {
+    if (has('newquestions') && (nqSource() === 'file' || deckPlan)) {
       ui.stage('questions'); await openTab('Build Session'); await waitSaved();
-      await addDeckQuestions(cfg, deckPlan, lang);
+      if (nqSource() === 'file') await addFileQuestions(cfg, lang); else await addDeckQuestions(cfg, deckPlan, lang);
     }
 
     // 4) questions
